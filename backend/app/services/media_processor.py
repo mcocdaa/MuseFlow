@@ -140,12 +140,44 @@ def _is_spam_or_qr_artwork(artwork_data: bytes) -> bool:
         pass
     return False
 
+def _save_artwork_as_jpeg(artwork_data: bytes, output_path: Path, max_size: int = 800) -> bool:
+    """Decode embedded audio artwork bytes and write a resized, RGB JPEG thumbnail.
+
+    Args:
+        artwork_data: Raw image bytes extracted from audio container metadata.
+        output_path: Destination JPEG thumbnail path.
+        max_size: Maximum width/height in pixels for thumbnail downscaling.
+
+    Returns:
+        True if the image was decoded and saved as a valid JPEG, False otherwise.
+    """
+    try:
+        with Image.open(io.BytesIO(artwork_data)) as img:
+            img.thumbnail((max_size, max_size), Image.Resampling.LANCZOS)
+            if img.mode == "P":
+                img = img.convert("RGBA" if "transparency" in img.info else "RGB")
+            if img.mode in ("RGBA", "LA"):
+                background = Image.new("RGB", img.size, (255, 255, 255))
+                background.paste(img, mask=img.split()[-1])
+                img = background
+            elif img.mode != "RGB":
+                img = img.convert("RGB")
+            buf = io.BytesIO()
+            img.save(buf, format="JPEG", quality=85, optimize=True)
+            output_path.write_bytes(buf.getvalue())
+            return True
+    except Exception as e:
+        print(f"Failed to normalize audio artwork to JPEG for {output_path}: {e}")
+        return False
+
+
 def extract_audio_artwork(file_path: Path, output_path: Path) -> bool:
+    """Extract embedded cover art from an audio file and persist as a normalized JPEG thumbnail."""
     try:
         audio = MutagenFile(file_path)
         if audio is None:
             return False
-        
+
         # Check ID3 APIC
         if hasattr(audio, "tags") and audio.tags:
             for key in audio.tags.keys():
@@ -153,17 +185,13 @@ def extract_audio_artwork(file_path: Path, output_path: Path) -> bool:
                     artwork_data = audio.tags[key].data
                     if _is_spam_or_qr_artwork(artwork_data):
                         return False
-                    with open(output_path, "wb") as f:
-                        f.write(artwork_data)
-                    return True
+                    return _save_artwork_as_jpeg(artwork_data, output_path)
         # Check FLAC / OGG
         if hasattr(audio, "pictures") and audio.pictures:
             artwork_data = audio.pictures[0].data
             if _is_spam_or_qr_artwork(artwork_data):
                 return False
-            with open(output_path, "wb") as f:
-                f.write(artwork_data)
-            return True
+            return _save_artwork_as_jpeg(artwork_data, output_path)
     except Exception as e:
         print(f"Failed to extract audio artwork for {file_path}: {e}")
     return False

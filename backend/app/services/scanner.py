@@ -362,7 +362,7 @@ def scan_directory(session: Session, root_path_str: str) -> dict:
     lib.last_scanned_at = datetime.now(timezone.utc)
     session.commit()
 
-    user_rules = load_user_rules()
+    user_rules = load_user_rules(force_reload=True)
     ignored_dirs = set(user_rules.ignored_dir_names)
     atomic_album_set = set(user_rules.atomic_album_containers)
     bucket_set = set(user_rules.container_bucket_dirs)

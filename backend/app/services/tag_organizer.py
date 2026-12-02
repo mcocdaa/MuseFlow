@@ -994,6 +994,48 @@ def reorganize_all_tags(session: Session) -> Dict[str, Any]:
         )
     """))
 
+    # 核心元类落点完整性兜底：若某单元在核心元类下已有标签但缺失主落点 (SUM(is_primary_landing) = 0)，
+    # 自动将最深层 (叶节点及 parent_id IS NOT NULL 优先)、最高置信度的存活标签提升为主落点
+    session.execute(text("""
+        UPDATE asset_unit_tag_link
+        SET is_primary_landing = 1
+        WHERE rowid IN (
+            SELECT rowid FROM (
+                SELECT ranked.rowid,
+                       ROW_NUMBER() OVER (
+                           PARTITION BY ranked.unit_id, ranked.tag_class_id
+                           ORDER BY ranked.is_leaf DESC,
+                                    ranked.has_parent DESC,
+                                    ranked.confidence DESC,
+                                    ranked.rowid DESC
+                       ) AS rn,
+                       SUM(ranked.is_primary) OVER (
+                           PARTITION BY ranked.unit_id, ranked.tag_class_id
+                       ) AS primary_cnt
+                FROM (
+                    SELECT l.rowid AS rowid,
+                           l.unit_id AS unit_id,
+                           t.tag_class_id AS tag_class_id,
+                           l.confidence AS confidence,
+                           CASE WHEN l.is_primary_landing = 1 THEN 1 ELSE 0 END AS is_primary,
+                           CASE WHEN t.parent_id IS NOT NULL THEN 1 ELSE 0 END AS has_parent,
+                           CASE WHEN EXISTS (
+                               SELECT 1
+                               FROM asset_unit_tag_link l_ch
+                               JOIN tag t_ch ON l_ch.tag_id = t_ch.id
+                               WHERE l_ch.unit_id = l.unit_id
+                                 AND t_ch.parent_id = t.id
+                           ) THEN 0 ELSE 1 END AS is_leaf
+                    FROM asset_unit_tag_link l
+                    JOIN tag t ON l.tag_id = t.id
+                    JOIN tag_class tc ON t.tag_class_id = tc.id
+                    WHERE tc.code IN ('media_kind', 'domain', 'creator', 'workflow')
+                ) AS ranked
+            )
+            WHERE primary_cnt = 0 AND rn = 1
+        )
+    """))
+
     session.commit()
     TagHierarchyCacheManager.invalidate()
     logger.info("全量标签系统性重组与元数据映射完成！指标: %s", stats)
