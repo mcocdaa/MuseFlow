@@ -1,5 +1,6 @@
 import json
 import mimetypes
+import os
 from pathlib import Path
 from typing import Dict, Any, List, Optional
 import httpx
@@ -47,12 +48,36 @@ def gather_folder_file_tree(folder_path: Path) -> List[Dict[str, Any]]:
                 continue
     return file_list
 
+def resolve_llm_proxy(proxy: Optional[str] = None) -> Optional[str]:
+    """Resolve an optional explicit proxy URL for LLM requests.
+
+    Checks the explicit ``proxy`` argument first, then ``MUSEFLOW_HTTP_PROXY``.
+    Returns ``None`` when unset so ``httpx.Client`` uses standard environment
+    proxy variables (``HTTPS_PROXY`` / ``HTTP_PROXY`` / ``NO_PROXY``) or direct
+    connections by default.
+    """
+    for candidate in (proxy, os.getenv("MUSEFLOW_HTTP_PROXY")):
+        if candidate and candidate.strip():
+            return candidate.strip()
+    return None
+
+
+def build_llm_http_client(
+    proxy: Optional[str] = None,
+    timeout: float = 120.0,
+) -> httpx.Client:
+    """Create a configured ``httpx.Client`` for LLM API calls."""
+    resolved_proxy = resolve_llm_proxy(proxy)
+    return httpx.Client(proxy=resolved_proxy, timeout=timeout)
+
+
 def request_ai_triage(
     folder_path_str: str,
     custom_instruction: str = "",
     base_url: str = LLM_BASE_URL,
     api_key: str = LLM_API_KEY,
-    model: str = LLM_MODEL
+    model: str = LLM_MODEL,
+    proxy: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     调用大语言模型 (grok-4.7) 深入分析混乱文件夹拓扑：
@@ -134,29 +159,19 @@ def request_ai_triage(
     }
 
     url = f"{base_url.rstrip('/')}/chat/completions"
-    
-    last_err = None
-    # Try direct first with 120s timeout, then try proxy if available
-    clients_to_try = [
-        httpx.Client(timeout=120.0),
-        httpx.Client(proxy="http://127.0.0.1:7897", timeout=120.0),
-    ]
 
     raw_content = None
-    for client in clients_to_try:
-        try:
-            with client:
-                response = client.post(url, json=payload, headers=headers)
-                response.raise_for_status()
-                resp_json = response.json()
-                raw_content = resp_json["choices"][0]["message"]["content"].strip()
-                break
-        except Exception as e:
-            last_err = e
-            continue
+    try:
+        with build_llm_http_client(proxy=proxy, timeout=120.0) as client:
+            response = client.post(url, json=payload, headers=headers)
+            response.raise_for_status()
+            resp_json = response.json()
+            raw_content = resp_json["choices"][0]["message"]["content"].strip()
+    except Exception as e:
+        raise RuntimeError(f"Failed to communicate with AI API: {e}") from e
 
     if not raw_content:
-        raise RuntimeError(f"Failed to communicate with AI API after attempts: {last_err}")
+        raise RuntimeError("Failed to communicate with AI API: empty response content")
 
     # Clean markdown codeblocks if model returned ```json ... ```
     if raw_content.startswith("```"):
