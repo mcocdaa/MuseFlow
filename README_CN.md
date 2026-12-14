@@ -28,8 +28,8 @@
   - **漫游推荐 (`Discover`)**：多维切面标签过滤、系列聚合/单篇平铺切换、可插拔推荐算法（**探索漫游**、**深度共鸣**、**猜你喜欢**、**时光重温**）。
   - **媒体资产 (`Library`)**：物理目录树、分类透镜树、批量操作与右侧全属性检视抽屉。
   - **标签体系 (`Taxonomy`)**：正交分类维度管理、多级标签树编排、同义词别名与领域预设。
-  - **整理中心 (`Organize`)**：一站式整合 **目录投影流水线**（可视化层级公式 + 非破坏性 Dry-Run 预演评估）、**物理文件夹规整**（番号/命名规范化与未翻译隔离）与 **目录扫描与同步**。
-- **大气极简双态主题与主题色 SVG 图标**：提供 **深邃工作室 (Studio Dark)** 与 **纯净浅色 (Studio Light)** 一键切换，全站采用无 Emoji 的主题色线性 SVG 图标与中英双语（`zh-CN` / `en-US`）实时响应切换。
+  - **整理中心 (`Organize`)**：一站式整合 **目录投影流水线**（可视化层级公式 + 非破坏性 Dry-Run 预演评估）、**物理文件夹规整**（目录命名规范化与规则分流归档）与 **目录扫描与同步**。
+- **2 款极简工作室主题与线性 SVG 图标**：提供 **深邃工作室 (Studio Dark)** 与 **纯净浅色 (Studio Light)** 一键切换，全站采用无 Emoji 的主题色线性 SVG 图标与中英双语（`zh-CN` / `en-US`）实时响应切换。
 - **180s 防挂机有效停留埋点**：单次播放停留时长严格截断于 `min(dwell, 180s)`，防止页面后台挂机污染推荐权重。
 
 <details>
@@ -41,7 +41,7 @@
 | **复合音画字工程** | 拆成孤立碎文件，列表杂乱 | 仅识别单视频或剧集 | 无法配对多轨伴随文件 | **智能绑定 `mp4 + srt + wav` 原子包** |
 | **混乱目录拓扑** | 纯人工打标签整理 | 死板扫描，不支持子系列剥离 | 强制时间线扁平化 | **LLM 拓扑推断 + Dry-Run 干跑预览** |
 | **浏览消费体验** | 密集网格，无推荐流 | 传统电视海报墙 | 时间轴流水账 | **双列瀑布流 + 抖音上下滑 + 悬浮音乐条** |
-| **推荐算法引擎** | 无推荐，纯靠搜索 | 仅“最近添加/继续观看” | 无 | **可插拔推荐（漫游 / 怀旧 / 偏好加权）** |
+| **推荐算法引擎** | 无推荐，纯靠搜索 | 仅“最近添加/继续观看” | 无 | **可插拔推荐（漫游 / 共鸣 / 亲和 / 怀旧）** |
 
 </details>
 
@@ -57,12 +57,12 @@ cp .env.example .env && docker compose up -d --build
 
 启动后浏览器访问 **`http://localhost:8765`**（或 `.env` 中配置的 `MUSEFLOW_PORT`）。
 
-### 方式二：本地开发运行（`uv` + `npm`）
+### 方式二：本地开发运行（`uv` + `pnpm`）
 
 ```bash
 cp .env.example .env
 cd backend && uv sync && uv run python generate_samples.py
-cd ../frontend && npm install && npm run dev &
+cd ../frontend && pnpm install && pnpm dev &
 cd ../backend && uv run uvicorn app.main:app --reload --port 8765
 ```
 
@@ -73,7 +73,9 @@ cd ../backend && uv run uvicorn app.main:app --reload --port 8765
 | :--- | :--- | :--- |
 | `MUSEFLOW_HOST` | `127.0.0.1` | 服务监听地址（Docker 环境默认 `0.0.0.0` 支持局域网访问） |
 | `MUSEFLOW_PORT` | `8765` | 后端与 Web 服务端口（默认 `8765`） |
-| `MUSEFLOW_DATA_DIR` | `backend/data` | SQLite 数据库与缩略图缓存存储路径 |
+| `MUSEFLOW_CORS_ORIGINS` | `http://localhost:5173,...` | 逗号分隔的允许跨域来源（绝不将 `*` 与 `allow_credentials=True` 同时开启） |
+| `MUSEFLOW_DATA_DIR` | `backend/data` | SQLite 数据库、缩略图缓存及外部规则/插件目录 |
+| `MUSEFLOW_USER_RULES` | `backend/data/config/user_rules.json` | 可选的外部用户规则 JSON 路径（示例模板见 `backend/rules.example.json`） |
 | `MAX_DWELL_SECONDS` | `180.0` | 推荐系统单次有效停留防挂机截断上限（秒） |
 | `LLM_BASE_URL` | `https://api.openai.com/v1` | OpenAI 兼容的大模型 API 基础地址 |
 | `LLM_API_KEY` | `your_api_key_here` | 大模型 API 密钥 |
@@ -108,7 +110,7 @@ curl -s -X POST "http://localhost:8765/api/organize/pipeline/evaluate" \
   }' | jq .
 ```
 
-> **提示**：执行 `cd backend && uv run python -m app.mcp.server` 即可启动 Model Context Protocol (MCP) 服务供 Claude Desktop 或 Cursor 智能体调用。
+> **MCP 服务与外部规则扩展**：执行 `cd backend && uv run python -m app.mcp.server` 即可启动 Model Context Protocol (MCP) 服务（`backend/app/mcp/server.py`）供 Claude Desktop、Cursor 等外部智能体调用。特定领域的命名正则与别名映射一律通过外部 `user_rules.json`（模板见 `backend/rules.example.json`）或 `MUSEFLOW_DATA_DIR/plugins/*_plugin.py` 插件注入。
 
 ---
 

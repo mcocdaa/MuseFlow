@@ -28,8 +28,8 @@ Local-first, non-destructive media hub with composite bundle detection, LLM topo
   - **Discover (`漫游推荐`)**: Multi-facet tag filtering, series/flat display toggle, and pluggable recommender algorithms (**Discover**, **Resonance**, **Affinity**, **Flashback**).
   - **Library (`媒体资产`)**: Physical directory tree, dynamic taxonomy lens tree, batch operations, and full metadata inspector.
   - **Taxonomy (`标签体系`)**: Orthogonal classification dimensions, hierarchical tag trees, synonym aliases, and domain presets.
-  - **Organize (`整理中心`)**: Dedicated workspace integrating **Projection Pipeline** (visual formula + non-destructive Dry-Run preview), **Folder Triage** (filename normalization & untranslated isolation), and **Scan & Index Sync**.
-- **Clean Studio Dark & Studio Light Themes**: Minimalist architectural surfaces with themed monochrome SVG line iconography (`lucide-vue-next`), `1px` hairline borders, and instant bilingual (`zh-CN` / `en-US`) live switching.
+  - **Organize (`整理中心`)**: Dedicated workspace integrating **Projection Pipeline** (visual formula + non-destructive Dry-Run preview), **Folder Triage** (rule-driven folder normalization & workflow subfolder staging), and **Scan & Index Sync**.
+- **2 Clean Themes (Studio Dark & Studio Light)**: Minimalist architectural surfaces with themed monochrome SVG line iconography (`lucide-vue-next`), `1px` hairline borders, and instant bilingual (`zh-CN` / `en-US`) live switching.
 - **Anti-Hang Telemetry Dwell Cap**: Playback dwell telemetry is strictly capped at `min(dwell, 180s)` to prevent idle browser tabs from skewing recommendation weights.
 
 <details>
@@ -41,7 +41,7 @@ Local-first, non-destructive media hub with composite bundle detection, LLM topo
 | **Composite Bundles** | Fragmented orphan files | Single video focus | No multitrack pairing | **Atomic `mp4 + srt + wav` bundles** |
 | **Directory Topology** | Manual tagging | Rigid folder scan | Chronological flattening | **LLM topology triage + dry-run preview** |
 | **Consumption UI** | Dense grid only | TV poster wall | Timeline grid | **Waterfall + TikTok Vertical Reel + Audio Bar** |
-| **Recommender** | None | Recently added only | None | **Pluggable (Discover / Flashback / Affinity)** |
+| **Recommender** | None | Recently added only | None | **Pluggable (Discover / Resonance / Affinity / Flashback)** |
 
 </details>
 
@@ -57,12 +57,12 @@ cp .env.example .env && docker compose up -d --build
 
 Open **`http://localhost:8765`** (or your configured `MUSEFLOW_PORT` in `.env`).
 
-### Option 2: Local Dev (`uv` + `npm`)
+### Option 2: Local Dev (`uv` + `pnpm`)
 
 ```bash
 cp .env.example .env
 cd backend && uv sync && uv run python generate_samples.py
-cd ../frontend && npm install && npm run dev &
+cd ../frontend && pnpm install && pnpm dev &
 cd ../backend && uv run uvicorn app.main:app --reload --port 8765
 ```
 
@@ -73,7 +73,9 @@ cd ../backend && uv run uvicorn app.main:app --reload --port 8765
 | :--- | :--- | :--- |
 | `MUSEFLOW_HOST` | `127.0.0.1` | Server bind address (`0.0.0.0` in Docker for LAN access) |
 | `MUSEFLOW_PORT` | `8765` | Backend & web UI port (default `8765`) |
-| `MUSEFLOW_DATA_DIR` | `backend/data` | SQLite database and generated thumbnail cache directory |
+| `MUSEFLOW_CORS_ORIGINS` | `http://localhost:5173,...` | Comma-separated allowed CORS origins (never pairs `*` with credentials) |
+| `MUSEFLOW_DATA_DIR` | `backend/data` | SQLite database, thumbnails, and optional user rules/plugins directory |
+| `MUSEFLOW_USER_RULES` | `backend/data/config/user_rules.json` | Optional external JSON rules file (template: `backend/rules.example.json`) |
 | `MAX_DWELL_SECONDS` | `180.0` | Anti-hang telemetry dwell time cap per playback session |
 | `LLM_BASE_URL` | `https://api.openai.com/v1` | OpenAI-compatible API endpoint |
 | `LLM_API_KEY` | `your_api_key_here` | API key for LLM directory topology triage |
@@ -108,7 +110,7 @@ curl -s -X POST "http://localhost:8765/api/organize/pipeline/evaluate" \
   }' | jq .
 ```
 
-> **Tip**: Run `cd backend && uv run python -m app.mcp.server` to launch the Model Context Protocol (MCP) server for Claude Desktop or Cursor agents.
+> **MCP Server & External Rules**: Run `cd backend && uv run python -m app.mcp.server` to launch the Model Context Protocol (MCP) server (`backend/app/mcp/server.py`) for Claude Desktop, Cursor, or other external coding agents. Domain-specific naming patterns and aliases are loaded strictly from external `user_rules.json` (see `backend/rules.example.json`) or optional plugins under `MUSEFLOW_DATA_DIR/plugins/*_plugin.py`.
 
 ---
 

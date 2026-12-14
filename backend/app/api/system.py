@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlmodel import Session, select
 from app.core.db import get_session
-from app.models.entities import AssetFile, AssetUnit
+from app.models.entities import AssetFile, AssetUnit, Collection
 from app.models.schemas import SystemActionRequest
 from app.services.native_os import open_in_file_explorer, open_with_default_app
 
