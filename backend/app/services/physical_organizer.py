@@ -16,6 +16,7 @@ from app.core.config import (
     SUPPORTED_VIDEO_EXTS,
 )
 from app.core.path_resolver import resolve_physical_path, is_nas_online, is_network_or_nas_path
+from app.core.user_rules import extract_catalog_id, load_user_rules
 from app.models.entities import (
     AssetFile,
     AssetUnit,
@@ -23,10 +24,7 @@ from app.models.entities import (
     MaintenanceLeaseLock,
     ProjectionJournal,
 )
-from app.services.catalog_importer import (
-    extract_work_code,
-    fetch_and_cache_catalog_meta,
-)
+from app.services.catalog_importer import fetch_and_cache_catalog_meta
 
 logger = logging.getLogger("museflow.physical_organizer")
 
@@ -208,39 +206,43 @@ class PhysicalTriagePlan:
         return plan
 
 
-def _is_chinese_folder(entry: Path, title: str) -> bool:
-    name_check = f"{entry.name} {title}"
-    chinese_keywords = ["中文", "中国語", "漢化", "汉化", "简中", "繁中", "翻译", "字幕", "台本", "中字", "精翻"]
-    if any(k in name_check for k in chinese_keywords):
-        return True
+def _folder_matches_criteria(
+    entry: Path,
+    title: str,
+    keywords: List[str],
+    extensions: List[str],
+) -> bool:
+    """Generic rule-driven matcher checking folder name/title keywords and companion file extensions."""
+    norm_keywords = [k.strip().lower() for k in keywords if k and k.strip()]
+    norm_exts = {
+        (e.strip().lower() if e.strip().startswith(".") else f".{e.strip().lower()}")
+        for e in extensions
+        if e and e.strip()
+    }
+    if not norm_keywords and not norm_exts:
+        return False
 
-    # 中文特有高频语法词与结构词
-    common_cn_words = ["的", "了", "在", "是", "我", "和", "跟", "与", "與", "你", "选择", "選擇", "做", "这", "這", "说", "說", "有", "很", "篇", "第", "章"]
-    if any(w in entry.name for w in common_cn_words):
-        return True
-
-    # 统计假名与汉字比例：若有较多汉字且无任何日文假名（平假名/片假名），则判定为中文
-    kana_count = len(re.findall(r'[\u3040-\u309F\u30A0-\u30FF]', entry.name))
-    hanzi_count = len(re.findall(r'[\u4E00-\u9FFF]', entry.name))
-    if hanzi_count >= 4 and kana_count == 0:
+    name_check = f"{entry.name} {title}".lower()
+    if norm_keywords and any(k in name_check for k in norm_keywords):
         return True
 
     try:
         for p in entry.iterdir():
-            if any(k in p.name for k in chinese_keywords):
+            p_name_lower = p.name.lower()
+            if norm_keywords and any(k in p_name_lower for k in norm_keywords):
                 return True
-            if p.is_file() and p.suffix.lower() in (".lrc", ".srt", ".vtt"):
+            if norm_exts and p.is_file() and p.suffix.lower() in norm_exts:
                 return True
             if p.is_dir():
                 try:
                     for sub in p.iterdir():
-                        if any(k in sub.name for k in chinese_keywords):
+                        if norm_keywords and any(k in sub.name.lower() for k in norm_keywords):
                             return True
-                        if sub.is_file() and sub.suffix.lower() in (".lrc", ".srt", ".vtt"):
+                        if norm_exts and sub.is_file() and sub.suffix.lower() in norm_exts:
                             return True
-                except Exception:
+                except OSError:
                     pass
-    except Exception:
+    except OSError:
         pass
     return False
 
@@ -249,7 +251,7 @@ def inspect_directory_assets(session: Session, target_folder_str: str) -> Dict[s
     """
     深度探查指定作用域文件夹内的资产情况：
     - 统计总大小、文件数、子文件夹数
-    - 识别所有带标准编号的作品及其发布日期、翻译状态、演职员、创作者
+    - 识别命中用户配置目录编号模式的条目及其发布日期、元信息
     - 识别散落图片/音视频
     - 关联已入库的 Collection 和 AssetUnit
     """
@@ -257,6 +259,7 @@ def inspect_directory_assets(session: Session, target_folder_str: str) -> Dict[s
     if not target_path.exists() or not target_path.is_dir():
         return {"error": f"Target folder does not exist or is not a directory: {target_folder_str}"}
 
+    user_rules = load_user_rules()
     coded_candidates: List[Tuple[Path, str]] = []
     loose_images: List[str] = []
     loose_audios: List[str] = []
@@ -266,9 +269,9 @@ def inspect_directory_assets(session: Session, target_folder_str: str) -> Dict[s
     for entry in sorted(target_path.iterdir()):
         if entry.is_dir():
             subdirectories.append(entry.name)
-            wcode = extract_work_code(entry.name)
-            if wcode:
-                coded_candidates.append((entry, wcode))
+            cid = extract_catalog_id(entry.name, user_rules)
+            if cid:
+                coded_candidates.append((entry, cid))
         elif entry.is_file():
             ext = entry.suffix.lower()
             if ext in SUPPORTED_IMAGE_EXTS:
@@ -279,9 +282,9 @@ def inspect_directory_assets(session: Session, target_folder_str: str) -> Dict[s
                 loose_videos.append(entry.name)
 
     def _fetch_meta(item: Tuple[Path, str]):
-        entry, wcode = item
-        meta = fetch_and_cache_catalog_meta(wcode, download_cover=False)
-        return entry, wcode, meta
+        entry, cid = item
+        meta = fetch_and_cache_catalog_meta(cid, download_cover=False)
+        return entry, cid, meta
 
     coded_results = []
     if coded_candidates:
@@ -289,10 +292,15 @@ def inspect_directory_assets(session: Session, target_folder_str: str) -> Dict[s
             coded_results = list(executor.map(_fetch_meta, coded_candidates))
 
     coded_works: List[Dict[str, Any]] = []
-    for entry, wcode, meta in coded_results:
+    for entry, cid, meta in coded_results:
         col = session.exec(select(Collection).where(Collection.folder_path == str(entry))).first()
         title = meta.get("title") if meta else entry.name
-        is_chinese = _is_chinese_folder(entry, title)
+        matches_isolation_rule = _folder_matches_criteria(
+            entry,
+            title,
+            user_rules.workflow_isolation_keywords,
+            user_rules.workflow_isolation_extensions,
+        )
         release_date = meta.get("release") or meta.get("regist_date") if meta else None
 
         stat = entry.stat()
@@ -301,11 +309,11 @@ def inspect_directory_assets(session: Session, target_folder_str: str) -> Dict[s
         coded_works.append({
             "folder_name": entry.name,
             "folder_path": str(entry),
-            "code": wcode,
+            "code": cid,
             "title": title,
-            "circle": meta.get("circle") if meta else "",
-            "vas": meta.get("vas", []) if meta else [],
-            "is_chinese": is_chinese,
+            "creator": (meta.get("creator") or meta.get("publisher") or "") if meta else "",
+            "contributors": meta.get("contributors", []) if meta else [],
+            "matches_criteria": matches_isolation_rule,
             "release_date": release_date,
             "current_mtime": current_mtime,
             "collection_id": col.id if col else None,
@@ -344,17 +352,17 @@ def plan_metadata_normalization_and_dates(
 
     for work in inspection.get("works", []):
         old_folder = Path(work["folder_path"])
-        work_code = work["code"]
+        item_code = work["code"]
         title = work["title"] or old_folder.name
         # 清理非法字符用于文件夹命名
         clean_title = re.sub(r'[\\/*?:"<>|]', "", title).strip()
         # 去除 title 中前缀的编号，避免格式化后出现重复编号前缀
-        clean_title = re.sub(r'^\[?' + re.escape(work_code) + r'\]?\s*[-_]?\s*', '', clean_title, flags=re.I).strip()
+        clean_title = re.sub(r'^\[?' + re.escape(item_code) + r'\]?\s*[-_]?\s*', '', clean_title, flags=re.I).strip()
         if len(clean_title) > 160:
             clean_title = clean_title[:160].strip()
         if not clean_title:
-            clean_title = work_code
-        new_folder_name = rename_template.format(code=work_code, title=clean_title)
+            clean_title = item_code
+        new_folder_name = rename_template.format(code=item_code, title=clean_title)
         new_folder = target_path / new_folder_name
 
         col_id = work.get("collection_id")
@@ -368,7 +376,7 @@ def plan_metadata_normalization_and_dates(
                     dst_path=str(new_folder),
                     description=f"标准化重命名：{old_folder.name} -> {new_folder_name}",
                     collection_id=col_id,
-                    metadata={"code": work_code, "new_title": clean_title},
+                    metadata={"code": item_code, "new_title": clean_title},
                 )
             )
             folder_for_time = new_folder
@@ -419,56 +427,77 @@ def plan_metadata_normalization_and_dates(
 def plan_workflow_subfolder_isolation(
     session: Session,
     target_folder_str: str,
-    untranslated_subfolder_name: str = "待翻译",
+    subfolder_name: Optional[str] = None,
+    match_keywords: Optional[List[str]] = None,
+    match_extensions: Optional[List[str]] = None,
+    invert_match: bool = True,
 ) -> PhysicalTriagePlan:
     """
-    方案生成器 2：未翻译作品隔离归流
-    - 检查 target_folder 下所有的作品
-    - 将没有中文字幕/中文翻译的作品物理移动至 {target_folder}/{untranslated_subfolder_name}/
-    - 排除已经在未翻译子目录中的作品
+    方案生成器 2：基于用户规则的条件子目录分流归档 (Rule-Driven Workflow Subfolder Isolation)
+    - 按用户配置的关键词 / 伴随文件扩展名筛选目标目录下的子文件夹
+    - 当 invert_match=True 时，将未命中条件的目录移入 {target_folder}/{subfolder_name}/
+    - 当 invert_match=False 时，将命中条件的目录移入 {target_folder}/{subfolder_name}/
     """
-    inspection = inspect_directory_assets(session, target_folder_str)
-    if "error" in inspection:
-        raise ValueError(inspection["error"])
-
     target_path = resolve_physical_path(target_folder_str)
-    dest_dir = target_path / untranslated_subfolder_name
+    if not target_path.exists() or not target_path.is_dir():
+        raise ValueError(f"Target folder does not exist or is not a directory: {target_folder_str}")
+
+    user_rules = load_user_rules()
+    resolved_subfolder = (subfolder_name or user_rules.workflow_isolation_subfolder or "待整理").strip()
+    keywords = match_keywords if match_keywords is not None else user_rules.workflow_isolation_keywords
+    extensions = match_extensions if match_extensions is not None else user_rules.workflow_isolation_extensions
+    dest_dir = target_path / resolved_subfolder
 
     actions: List[PhysicalActionItem] = []
 
-    # 确保目标文件夹创建
-    if not dest_dir.exists():
+    if not keywords and not extensions:
+        summary = (
+            f"作用域「{target_path.name}」未配置分流筛选条件（请在选项或 user_rules.json 中指定关键词或扩展名），"
+            "规划 0 项操作。"
+        )
+        return PhysicalTriagePlan(
+            target_folder=str(target_path),
+            rule_name="workflow_subfolder_isolation",
+            summary=summary,
+            actions=[],
+        )
+
+    matched_folders: List[Path] = []
+    for entry in sorted(target_path.iterdir()):
+        if not entry.is_dir() or entry == dest_dir:
+            continue
+        matched = _folder_matches_criteria(entry, entry.name, keywords, extensions)
+        should_isolate = (not matched) if invert_match else matched
+        if should_isolate:
+            matched_folders.append(entry)
+
+    if matched_folders and not dest_dir.exists():
         actions.append(
             PhysicalActionItem(
                 action_type="create_dir",
                 src_path=str(dest_dir),
                 dst_path=str(dest_dir),
-                description=f"创建待翻译专用目录：{untranslated_subfolder_name}",
+                description=f"创建分流归档子目录：{resolved_subfolder}",
             )
         )
 
-    for work in inspection.get("works", []):
-        old_folder = Path(work["folder_path"])
-        # 若已经在待翻译目录下，跳过
-        if old_folder.parent == dest_dir or old_folder == dest_dir:
-            continue
-
-        if not work.get("is_chinese", False):
-            new_folder = dest_dir / old_folder.name
-            actions.append(
-                PhysicalActionItem(
-                    action_type="move_dir",
-                    src_path=str(old_folder),
-                    dst_path=str(new_folder),
-                    description=f"将未翻译作品移入待翻译归类：{old_folder.name} -> {untranslated_subfolder_name}/",
-                    collection_id=work.get("collection_id"),
-                    metadata={"code": work.get("code"), "title": work.get("title")},
-                )
+    for old_folder in matched_folders:
+        col = session.exec(select(Collection).where(Collection.folder_path == str(old_folder))).first()
+        new_folder = dest_dir / old_folder.name
+        actions.append(
+            PhysicalActionItem(
+                action_type="move_dir",
+                src_path=str(old_folder),
+                dst_path=str(new_folder),
+                description=f"按工作流规则移入子目录：{old_folder.name} -> {resolved_subfolder}/",
+                collection_id=col.id if col else None,
+                metadata={"title": old_folder.name},
             )
+        )
 
     summary = (
-        f"在作用域「{target_path.name}」内筛选未翻译作品：发现 {len(actions)} 项操作，"
-        f"拟将未翻译作品归入「{untranslated_subfolder_name}/」子目录以待后续翻译。"
+        f"在作用域「{target_path.name}」内执行条件分流：发现 {len(actions)} 项操作，"
+        f"拟将匹配项归入「{resolved_subfolder}/」子目录。"
     )
 
     return PhysicalTriagePlan(

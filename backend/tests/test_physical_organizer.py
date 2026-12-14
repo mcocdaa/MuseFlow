@@ -1,3 +1,4 @@
+import json
 import os
 import shutil
 import tempfile
@@ -5,6 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from sqlmodel import Session, SQLModel, create_engine, select
 
+from app.core.user_rules import load_user_rules
 from app.models.entities import Collection, AssetUnit, AssetFile
 from app.services.physical_organizer import (
     acquire_maintenance_lock,
@@ -27,9 +29,18 @@ def test_maintenance_locks():
     release_maintenance_lock(folder)
     assert not is_folder_in_maintenance(folder)
 
-def test_physical_organize_metadata_and_execute():
+def test_physical_organize_metadata_and_execute(monkeypatch):
     temp_dir = Path(tempfile.mkdtemp(prefix="museflow_test_org_"))
+    rules_dir = Path(tempfile.mkdtemp(prefix="museflow_test_rules_"))
     try:
+        rules_file = rules_dir / "rules.json"
+        rules_file.write_text(
+            json.dumps({"catalog_id_patterns": [r"(?<![A-Za-z0-9])(AB\d{6})(?![A-Za-z0-9])"]}),
+            encoding="utf-8",
+        )
+        monkeypatch.setenv("MUSEFLOW_USER_RULES", str(rules_file))
+        load_user_rules(force_reload=True)
+
         # Create mock work folder with old non-standard name
         old_work_folder = temp_dir / "AB123456 古典交响乐选集（原版）"
         old_work_folder.mkdir(parents=True)
@@ -96,6 +107,33 @@ def test_physical_organize_metadata_and_execute():
 
     finally:
         shutil.rmtree(temp_dir, ignore_errors=True)
+        shutil.rmtree(rules_dir, ignore_errors=True)
+
+
+def test_generic_workflow_subfolder_isolation(tmp_path):
+    """Generic rule-driven subfolder isolation works strictly from configured criteria."""
+    with_sub = tmp_path / "Album_With_Subtitle"
+    without_sub = tmp_path / "Album_Raw"
+    with_sub.mkdir()
+    without_sub.mkdir()
+    (with_sub / "track.mp3").write_bytes(b"audio")
+    (with_sub / "track.vtt").write_text("WEBVTT\n", encoding="utf-8")
+    (without_sub / "track.mp3").write_bytes(b"audio")
+
+    mem_engine = create_engine("sqlite:///:memory:")
+    SQLModel.metadata.create_all(mem_engine)
+    with Session(mem_engine) as session:
+        plan = plan_workflow_subfolder_isolation(
+            session=session,
+            target_folder_str=str(tmp_path),
+            subfolder_name="needs_subtitles",
+            match_extensions=[".vtt", ".srt"],
+            invert_match=True,
+        )
+        move_actions = [a for a in plan.actions if a.action_type == "move_dir"]
+        assert len(move_actions) == 1
+        assert Path(move_actions[0].src_path).name == "Album_Raw"
+        assert Path(move_actions[0].dst_path).parent.name == "needs_subtitles"
 
 def test_interactive_image_topology():
     temp_dir = Path(tempfile.mkdtemp(prefix="museflow_test_img_"))
@@ -139,3 +177,29 @@ def test_interactive_image_topology():
 
     finally:
         shutil.rmtree(temp_dir, ignore_errors=True)
+
+
+def test_generic_workflow_subfolder_isolation(tmp_path):
+    """Generic rule-driven subfolder isolation works strictly from configured criteria."""
+    with_sub = tmp_path / "Album_With_Subtitle"
+    without_sub = tmp_path / "Album_Raw"
+    with_sub.mkdir()
+    without_sub.mkdir()
+    (with_sub / "track.mp3").write_bytes(b"audio")
+    (with_sub / "track.vtt").write_text("WEBVTT\n", encoding="utf-8")
+    (without_sub / "track.mp3").write_bytes(b"audio")
+
+    mem_engine = create_engine("sqlite:///:memory:")
+    SQLModel.metadata.create_all(mem_engine)
+    with Session(mem_engine) as session:
+        plan = plan_workflow_subfolder_isolation(
+            session=session,
+            target_folder_str=str(tmp_path),
+            subfolder_name="needs_subtitles",
+            match_extensions=[".vtt", ".srt"],
+            invert_match=True,
+        )
+        move_actions = [a for a in plan.actions if a.action_type == "move_dir"]
+        assert len(move_actions) == 1
+        assert Path(move_actions[0].src_path).name == "Album_Raw"
+        assert Path(move_actions[0].dst_path).parent.name == "needs_subtitles"

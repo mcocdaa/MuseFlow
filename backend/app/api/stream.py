@@ -3,16 +3,13 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import StreamingResponse, FileResponse
 from sqlmodel import Session, select
-from app.core.config import THUMBNAILS_DIR, DATA_DIR
+from app.core.config import COVER_CACHE_DIR, THUMBNAILS_DIR
 from app.core.db import get_session
 from app.core.path_resolver import resolve_physical_path, is_network_or_nas_path, is_nas_online, safe_path_exists, safe_is_dir
+from app.core.user_rules import extract_catalog_id
 from app.models.entities import AssetFile, AssetUnit, Collection
 from app.services.media_processor import get_or_create_unit_thumbnail, srt_to_vtt, lrc_to_vtt, ass_to_vtt
 import shutil
-import re
-
-COVER_CACHE_DIR = DATA_DIR / "cache" / "covers"
-WORK_CODE_PATTERN = re.compile(r"([A-Z]{2,4}\d{5,8})", re.IGNORECASE)
 
 router = APIRouter(prefix="/api/stream", tags=["stream"])
 
@@ -186,11 +183,10 @@ def get_thumbnail(unit_id: int, session: Session = Depends(get_session)):
     if not unit:
         raise HTTPException(status_code=404, detail="AssetUnit not found")
 
-    # 1. 若单元标题自身含标准作品编号，优先检查本地封面缓存
-    m_unit = WORK_CODE_PATTERN.search(unit.title or "")
-    if m_unit:
-        work_code = m_unit.group(1).upper()
-        cached_cover = COVER_CACHE_DIR / f"{work_code}.jpg"
+    # 1. 若单元标题命中用户配置的目录编号模式，优先检查本地封面缓存
+    unit_catalog_id = extract_catalog_id(unit.title or "")
+    if unit_catalog_id:
+        cached_cover = COVER_CACHE_DIR / f"{unit_catalog_id}.jpg"
         if cached_cover.exists():
             try:
                 shutil.copyfile(cached_cover, local_thumb)
@@ -220,10 +216,11 @@ def get_thumbnail(unit_id: int, session: Session = Depends(get_session)):
 
         col = session.get(Collection, unit.collection_id)
         if col:
-            m = WORK_CODE_PATTERN.search(col.name or "") or (WORK_CODE_PATTERN.search(col.folder_path or "") if col.folder_path else None)
-            if m:
-                work_code = m.group(1).upper()
-                cached_cover = COVER_CACHE_DIR / f"{work_code}.jpg"
+            col_catalog_id = extract_catalog_id(col.name or "") or (
+                extract_catalog_id(col.folder_path or "") if col.folder_path else None
+            )
+            if col_catalog_id:
+                cached_cover = COVER_CACHE_DIR / f"{col_catalog_id}.jpg"
                 if cached_cover.exists():
                     try:
                         shutil.copyfile(cached_cover, local_thumb)
@@ -294,11 +291,12 @@ def get_collection_thumbnail(collection_id: int, session: Session = Depends(get_
     if not col:
         raise HTTPException(status_code=404, detail="Collection not found")
 
-    # 2. 检查作品编号封面缓存
-    m = WORK_CODE_PATTERN.search(col.name or "") or (WORK_CODE_PATTERN.search(col.folder_path or "") if col.folder_path else None)
-    if m:
-        work_code = m.group(1).upper()
-        cached_cover = COVER_CACHE_DIR / f"{work_code}.jpg"
+    # 2. 检查用户配置的目录编号封面缓存
+    col_catalog_id = extract_catalog_id(col.name or "") or (
+        extract_catalog_id(col.folder_path or "") if col.folder_path else None
+    )
+    if col_catalog_id:
+        cached_cover = COVER_CACHE_DIR / f"{col_catalog_id}.jpg"
         if cached_cover.exists():
             try:
                 shutil.copyfile(cached_cover, local_col_thumb)

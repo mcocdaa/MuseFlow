@@ -7,8 +7,8 @@ MuseFlow (灵眸流) — 通用物理路径逆向打标与多维分类学映射�
    - media_kind: 音频、视频、图片、复合媒体 (基于文件 MIME/扩展名及单元主媒体类型)
    - domain: 题材/流派/分类 (基于物理路径多级语义或标准多媒体元数据)
    - creator: 创作者/艺术家/演职员 (基于受保护括号标记 [Artist]、父目录语义或媒体 Cast 元数据)
-   - workflow: 整理状态 (待整理、待翻译、已汉化、已归档)
-3. 跨元类同名防碰撞：支持同一名称在不同正交元类 (如 creator 与 va) 独立建标。
+   - workflow: 整理状态 (待整理、已归档，及用户自定义状态映射)
+3. 跨元类同名防碰撞：支持同一名称在不同正交元类独立建标。
 4. 方案 A 物理落点锚点唯一性保障：同类目继承树内仅保留最具体的子节点为落点锚点。
 5. 高性能批量打标：纯内存预加载 + 分块提交，数千单元极速完成。
 """
@@ -22,13 +22,14 @@ from sqlmodel import Session, select
 
 from app.core.config import MEDIA_SEARCH_ROOTS
 from app.models.entities import AssetFile, AssetUnit, AssetUnitTagLink, LibraryRoot, Tag, TagClass
-from app.services.catalog_importer import WORK_CODE_PATTERN
 from app.services.tag_service import TagHierarchyCacheManager, normalize_tag_name
 from app.core.user_rules import (
-    load_user_rules,
+    UserRules,
+    apply_contributor_cleaning,
     apply_creator_cleaning,
     apply_domain_cleaning,
-    UserRules,
+    extract_catalog_id,
+    load_user_rules,
 )
 
 logger = logging.getLogger("museflow.reverse_tagger")
@@ -57,14 +58,12 @@ MEDIA_KIND_MAP = {
     "pictures": "图片",
 }
 
-# 通用工作流状态映射
+# 通用工作流状态映射 (具体领域状态由 user_rules.workflow_mapping 外部注入)
 WORKFLOW_MAP = {
     "待整理": ("待整理", True),
     "待分类": ("待整理", True),
     "inbox": ("待整理", True),
     "unsorted": ("待整理", True),
-    "待翻译": ("待翻译", True),
-    "已汉化": ("已汉化", True),
     "已归档": ("已归档", True),
     "已整理": ("已归档", True),
     "archived": ("已归档", True),
@@ -84,37 +83,25 @@ LEADING_BRACKET_CHAIN_REGEX = re.compile(
 )
 BRACKET_TOKENS_REGEX = re.compile(r"\[([^\[\]]{2,30})\]|【([^【】]{2,30})】")
 
-# 标准演职员/协作者提取正则 (例如: feat. Artist, CV: Name, Cast: Actor)
+# 标准协作者提取正则 (例如: feat. Artist, ft. Artist, Cast: Name)
 ARTIST_CREDIT_REGEX = re.compile(
-    r"(?:feat\.|ft\.|CV[:：\s]|cv[:：\s]|Cast[:：\s]|cast[:：\s])\s*([A-Za-z\u4e00-\u9fa5\u3040-\u30ff]{2,25})",
+    r"(?:feat\.|ft\.|Cast[:：\s]|cast[:：\s])\s*([A-Za-z\u4e00-\u9fa5\u3040-\u30ff]{2,25})",
     re.IGNORECASE,
 )
 
-# 通用非创作者括号内容排斥规则（防止将编号、章节号、版本号、纯数字、网址、本地化组或流格式误判为创作者）
+# 严格通用的非创作者括号内容排斥规则（仅限纯数字、章节序号、网址与标准音视频格式；特定领域过滤规则一律交由 user_rules.non_creator_patterns）
 NON_CREATOR_BRACKET_PATTERNS = [
-    re.compile(r"^[A-Z]{1,5}-?\d{3,10}$", re.IGNORECASE),
     re.compile(r"^\d+(?:[._\-xX×~～]\d+)*$"),
     re.compile(
         r"^(?:第[一二三四五六七八九十百千万零\d]+[章节回集话篇部幕季期天日]"
-        r"|(?:Part|Vol|Disc|CD|Track|Ep|Episode|Chapter|Week|Day)\s*\d+"
-        r"|宣传|宣传demo|预告|试听|体验版|附赠|附属|花絮"
-        r"|全篇|全集|正篇|完整版|无损|高清|高音质|字幕版|中文版|简体中文版|繁体中文版"
-        r"|简体字幕版|简体中文字幕版|日文版|日配中字|DL版|通常版|限定版|完全版"
-        r"|無修正|无修正|Uncensored|Decensored|Digital"
-        r"|无名|匿名|未知|待定|默认|其它|其他|校园|合集|原图合集|粉丝福利|作品合集"
-        r"|.*(?:字幕组|字幕社|汉化组|漢化組|汉化社|个人汉化|翻訳|翻译|译制|Subbed|Translated|Scanlation)"
-        r"|.*排行榜.*|.*周榜.*|.*日榜.*|.*月榜.*"
-        r"|.*特辑|.*限定)$",
+        r"|(?:Part|Vol|Disc|CD|Track|Ep|Episode|Chapter|Season)\s*\d+"
+        r"|Unknown|Default|Other|Misc|Sample|Bonus|Extras|Trailer|Preview|Demo"
+        r"|未知|默认|其他|其它|样本|花絮|附赠|附属|预告)$",
         re.IGNORECASE,
     ),
     re.compile(r"\.(?:com|net|org|io|cc|tv|jp|cn|me|xyz|info)\b", re.IGNORECASE),
     re.compile(
-        r"^(?:MP3|WAV|FLAC|MP4|AAC|Voice|SE\b|BGM|ASMR\b"
-        r"|Binaural|3D|VR|4K|1080P|720P|HDR|Dolby|MMD|SFM|Blender.*"
-        r"|.*\bWeek\s*\d+.*"
-        r"|3D\s*Imageset|AI\s*Generated|Patreon|Pixiv|PixivFanbox|Fanbox"
-        r"|Voiced.*|Fully[\s_]*Voiced|Animated.*|Stream\s*Replay|Script\s*Fill"
-        r"|Public|Formerly.*|中文|⚠️.*)$",
+        r"^(?:MP3|WAV|FLAC|MP4|AAC|MKV|MOV|OGG|4K|1080P|720P|HDR|Dolby|Lossless|RAW)$",
         re.IGNORECASE,
     ),
     re.compile(r"的$"),
@@ -154,6 +141,8 @@ def is_valid_creator_candidate(candidate: str, user_rules: Optional[UserRules] =
                     return False
             except re.error:
                 continue
+        if extract_catalog_id(c, user_rules):
+            return False
     for pat in NON_CREATOR_BRACKET_PATTERNS:
         if pat.search(c):
             return False
@@ -198,7 +187,7 @@ def extract_creator_from_work_label(
         if is_valid_creator_candidate(c_name, user_rules):
             return c_name
 
-    # 2. 匹配前置括号链 [Studio] 或 【Studio】（若首个括号为汉化组/日期，顺延检查紧邻的下一个前置括号）
+    # 2. 匹配前置括号链 [Studio] 或 【Studio】（若首个括号命中过滤规则，顺延检查紧邻的下一个前置括号）
     m_chain = LEADING_BRACKET_CHAIN_REGEX.match(clean)
     if m_chain:
         for m_b in BRACKET_TOKENS_REGEX.finditer(m_chain.group(0)):
@@ -262,7 +251,7 @@ def get_or_create_tag_fast(
             session.add(existing)
         return existing
 
-    # 3. 若 norm_name 已被其他元类占用（例如同时为声优 va 和社团 creator），使用带元类后缀的 normalized_name
+    # 3. 若 norm_name 已被其他元类占用，使用带元类后缀的 normalized_name
     db_norm = scoped_key if existing is not None else norm_name
 
     new_tag = Tag(
@@ -600,7 +589,7 @@ def infer_and_assign_tags_from_path(
 
         if parent_was_creator_dir and not inferred_creator:
             parent_was_creator_dir = False
-            if not WORK_CODE_PATTERN.search(seg_clean):
+            if not extract_catalog_id(seg_clean, user_rules):
                 candidate = apply_creator_cleaning(stripped_seg or seg_clean, user_rules)
                 if is_valid_creator_candidate(candidate, user_rules):
                     _add_tag(candidate, "creator", is_primary=True)
@@ -622,12 +611,12 @@ def infer_and_assign_tags_from_path(
             parent_was_creator_dir = is_creator_parent
             continue
 
-        # 3d. 若遇到含标准作品编号的独立作品根目录，其社团/演职员/题材由元数据引擎注入，不再向下遍历作品内部子目录
-        if WORK_CODE_PATTERN.search(seg_clean):
+        # 3d. 若遇到命中用户配置目录编号的独立作品根目录，停止向作品内部子目录推断题材
+        if extract_catalog_id(seg_clean, user_rules):
             break
 
-        # 3e. 若非编号目录段含合法前置括号创作者标记或图集结构化语法
-        in_album_container = any(p in user_rules.atomic_album_containers for p in org_segments[:idx])
+        # 3e. 若非编号目录段含合法前置括号创作者标记或原子包结构化语法
+        in_album_container = any(p in user_rules.atomic_bundle_containers for p in org_segments[:idx])
         if not inferred_creator:
             cand_cr = extract_creator_from_work_label(seg_clean, user_rules, in_album_container=in_album_container)
             if cand_cr:
@@ -657,8 +646,8 @@ def infer_and_assign_tags_from_path(
         parent_was_creator_dir = is_creator_parent
 
     # 3g. 若路径中未提取到创作者，尝试从作品标题通过通用命名语法提取创作者
-    if not inferred_creator and unit_title_clean and not WORK_CODE_PATTERN.search(unit_title_clean):
-        in_album_container_all = any(p in user_rules.atomic_album_containers for p in org_segments)
+    if not inferred_creator and unit_title_clean and not extract_catalog_id(unit_title_clean, user_rules):
+        in_album_container_all = any(p in user_rules.atomic_bundle_containers for p in org_segments)
         cand_title_cr = extract_creator_from_work_label(
             unit_title_clean, user_rules, in_album_container=in_album_container_all
         )
@@ -666,28 +655,17 @@ def infer_and_assign_tags_from_path(
             _add_tag(cand_title_cr, "creator", is_primary=True)
             inferred_creator = cand_title_cr
 
-    # 4. 从作品标题或主文件名提取明确标注的演职员 (如 feat. Artist, CV: Name)
+    # 4. 从作品标题或主文件名提取明确标注的协作者 (如 feat. Artist, Cast: Name)
     full_title_text = f"{unit.title or ''} {stem}"
     artist_match = ARTIST_CREDIT_REGEX.search(full_title_text)
     if artist_match:
-        artist_name = apply_creator_cleaning(artist_match.group(1).strip(), user_rules)
+        artist_name = apply_contributor_cleaning(artist_match.group(1).strip(), user_rules)
         if is_valid_creator_candidate(artist_name, user_rules):
-            if "va" not in class_map:
-                va_tc = session.exec(select(TagClass).where(TagClass.code == "va")).first()
-                if not va_tc:
-                    va_tc = TagClass(
-                        code="va",
-                        display_name="声优/演职员",
-                        icon="mic",
-                        color="#f59e0b",
-                        is_required=False,
-                        is_projectable=False,
-                        description="配音出演者、特邀乐手、演职员或合作嘉宾",
-                    )
-                    session.add(va_tc)
-                    session.flush()
-                class_map["va"] = va_tc.id
-            _add_tag(artist_name, "va", is_primary=False)
+            target_credit_code = user_rules.contributor_class_code
+            if target_credit_code and target_credit_code in class_map:
+                _add_tag(artist_name, target_credit_code, is_primary=False)
+            elif "creator" in class_map and artist_name != inferred_creator:
+                _add_tag(artist_name, "creator", is_primary=False)
 
     if not fast_mode:
         session.commit()

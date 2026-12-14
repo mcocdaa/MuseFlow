@@ -3,7 +3,7 @@ MuseFlow (灵眸流) — 通用标签分类预设库 (Taxonomy Presets Library)
 
 设计原则：
 1. 最小核心解耦：系统核心仅保留客观物理形态 (media_kind) 与通用生命周期 (workflow)。
-2. 领域预设按需加载：为不同媒体库（音乐、播客、二次元/同人、摄影设计、技术教程）提供开箱即用的分类元类族。
+2. 领域预设按需加载：为不同媒体库（音乐、播客、广播剧、摄影设计、技术教程）提供开箱即用的分类元类族。
 3. 零污染与用户自主：预设仅为推荐蓝图，用户可随意增删、修改属性或自由自建全新的永久元类。
 """
 
@@ -53,25 +53,25 @@ TAXONOMY_PRESETS: Dict[str, Dict[str, Any]] = {
                 "color": "#06b6d4",
                 "is_projectable": True,
                 "is_required": False,
-                "description": "语音语种、双耳录音设备与声学规格",
+                "description": "语音语种、录音设备与声学规格",
             },
             {
                 "code": "creator",
-                "display_name": "创作者/社团",
+                "display_name": "创作者/出品方",
                 "icon": "users",
                 "color": "#14b8a6",
                 "is_projectable": True,
                 "is_required": True,
-                "description": "制作社团、个人创作者或剧团",
+                "description": "制作团队、个人创作者或剧团",
             },
             {
                 "code": "va",
-                "display_name": "声优/演职员",
+                "display_name": "演职员/配音",
                 "icon": "mic",
                 "color": "#f59e0b",
                 "is_projectable": False,
                 "is_required": False,
-                "description": "配音出演者、声优或主播",
+                "description": "配音出演者、演职员或主播",
             },
         ],
     },

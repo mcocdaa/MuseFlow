@@ -5,10 +5,11 @@ from pathlib import Path
 from typing import Optional
 from sqlmodel import Session, select
 from app.core.config import ALL_MEDIA_EXTS
+from app.core.user_rules import extract_catalog_id, load_user_rules
 from app.models.entities import Collection, AssetUnit, AssetFile, LibraryRoot
 from app.services.bundle_detector import analyze_folder_for_bundles
 from app.services.media_processor import get_media_dimensions_and_duration
-from app.services.collection_rollup import is_accessory_collection_name, WORK_CODE_REGEX, DISC_REGEX
+from app.services.collection_rollup import is_accessory_collection_name, DISC_REGEX
 
 def get_or_create_collection_hierarchy(session: Session, folder_path: Path, root_path: Path) -> Optional[Collection]:
     """根据文件夹路径创建或获取对应的系列 (Collection) 树形层级"""
@@ -31,9 +32,10 @@ def get_or_create_collection_hierarchy(session: Session, folder_path: Path, root
     current_parent_id = None
     current_folder = root_path
     last_col = None
+    user_rules = load_user_rules()
     for part in rel_path.parts:
-        # 如果当前部分本身是带标准作品编号的文件夹，不再为其创建 Collection 包装层，而是直接归入上级分类/创作者集合！
-        if WORK_CODE_REGEX.search(part):
+        # 如果当前部分本身命中用户配置的目录编号模式，不再为其创建 Collection 包装层，直接归入上级集合
+        if extract_catalog_id(part, user_rules):
             break
 
         # 过滤 Disc 1 / CD 1 及各类附件/花絮/图片目录
@@ -348,8 +350,6 @@ def _scan_atomic_work_directory(
 
 def scan_directory(session: Session, root_path_str: str) -> dict:
     """非破坏性扫描指定物理目录并完成单元建模与系列归纳"""
-    from app.core.user_rules import load_user_rules
-
     root_path = Path(root_path_str).resolve()
     if not root_path.exists() or not root_path.is_dir():
         return {"error": f"Path {root_path_str} does not exist or is not a directory"}
@@ -364,7 +364,7 @@ def scan_directory(session: Session, root_path_str: str) -> dict:
 
     user_rules = load_user_rules(force_reload=True)
     ignored_dirs = set(user_rules.ignored_dir_names)
-    atomic_album_set = set(user_rules.atomic_album_containers)
+    atomic_bundle_set = set(user_rules.atomic_bundle_containers)
     bucket_set = set(user_rules.container_bucket_dirs)
 
     total_files_scanned = 0
@@ -390,8 +390,8 @@ def scan_directory(session: Session, root_path_str: str) -> dict:
             dirnames[:] = []
             continue
 
-        # 1. 若当前文件夹是带标准目录编号的作品/专辑目录，将其整体作为唯一的最小原子单元 (AssetUnit)，不再拆分内部子文件夹
-        if WORK_CODE_REGEX.search(current_dir.name):
+        # 1. 若当前文件夹命中用户配置的外部目录编号模式，将其整体作为唯一的最小原子单元 (AssetUnit)
+        if extract_catalog_id(current_dir.name, user_rules):
             dirnames[:] = []
             f_cnt, u_cnt = _scan_atomic_work_directory(
                 session, current_dir, root_path, existing_files_by_path, recursive=True, ignored_dirs=ignored_dirs
@@ -400,7 +400,7 @@ def scan_directory(session: Session, root_path_str: str) -> dict:
             total_units_created += u_cnt
             continue
 
-        # 2. 若当前目录位于 atomic_album_containers (如多页画册、漫画合集、摄影图集) 分类树下且自身不是分类容器桶：
+        # 2. 若当前目录位于 atomic_bundle_containers 分类树下且自身不是分类容器桶：
         try:
             rel_parts = current_dir.relative_to(root_path).parts
         except ValueError:
@@ -408,9 +408,9 @@ def scan_directory(session: Session, root_path_str: str) -> dict:
 
         if (
             rel_parts
-            and any(p in atomic_album_set for p in current_dir.parts)
+            and any(p in atomic_bundle_set for p in current_dir.parts)
             and current_dir.name not in bucket_set
-            and (current_dir.name not in atomic_album_set or not dirnames)
+            and (current_dir.name not in atomic_bundle_set or not dirnames)
         ):
             non_acc_dirs = [d for d in dirnames if not (is_accessory_collection_name(d) or DISC_REGEX.search(d))]
             direct_media_cnt = sum(1 for fn in filenames if (current_dir / fn).suffix.lower() in ALL_MEDIA_EXTS)

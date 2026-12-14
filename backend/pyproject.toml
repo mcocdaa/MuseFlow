@@ -2,7 +2,6 @@
 name = "backend"
 version = "0.2.0"
 description = "Local-First AI-Powered DAM & Streaming Hub"
-readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
     "aiofiles>=25.1.0",

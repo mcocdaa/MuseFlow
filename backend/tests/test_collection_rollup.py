@@ -1,12 +1,13 @@
+import json
 import pytest
 from sqlmodel import Session, select
 from app.core.db import engine, init_db
+from app.core.user_rules import load_user_rules
 from app.models.entities import Collection, AssetUnit
 from app.services.collection_rollup import (
     is_accessory_collection_name,
     find_canonical_work_collection,
     rollup_all_split_works,
-    WORK_CODE_REGEX,
     DISC_REGEX,
 )
 
@@ -158,12 +159,22 @@ def test_multipart_series_extraction_and_grouping():
         assert bucket_col.cover_asset_id == standalone.id
 
 
-def test_atomic_work_directory_scan(tmp_path):
+def test_atomic_work_directory_scan(tmp_path, monkeypatch):
     from app.services.scanner import scan_directory
     from app.models.entities import AssetFile
 
-    # 构建模拟分类与带标准编号的复合专辑目录
-    cat_dir = tmp_path / "有声读物"
+    # Configure external catalog_id_patterns via user_rules.json (zero hardcoded patterns in core)
+    rules_file = tmp_path / "catalog_rules.json"
+    rules_file.write_text(
+        json.dumps({"catalog_id_patterns": [r"(?<![A-Za-z0-9])(ALB\d{6})(?![A-Za-z0-9])"]}),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("MUSEFLOW_USER_RULES", str(rules_file))
+    load_user_rules(force_reload=True)
+
+    # 构建模拟分类与带用户配置目录编号的复合专辑目录
+    media_root = tmp_path / "library"
+    cat_dir = media_root / "有声读物"
     work_dir = cat_dir / "[ALB888777] 测试原子有声专辑"
     sub_audio_dir = work_dir / "audio"
     sub_img_dir = work_dir / "img"
@@ -177,7 +188,7 @@ def test_atomic_work_directory_scan(tmp_path):
     (sub_img_dir / "illust_01.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"0" * 128)
 
     with Session(engine) as session:
-        res = scan_directory(session, str(tmp_path))
+        res = scan_directory(session, str(media_root))
         assert res["status"] == "success"
         assert res["total_units"] == 1
 

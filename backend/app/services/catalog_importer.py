@@ -17,6 +17,7 @@ from mutagen.mp4 import MP4
 from sqlmodel import Session, select
 
 from app.core.config import (
+    COVER_CACHE_DIR,
     DATA_DIR,
     THUMBNAILS_DIR,
     ALL_MEDIA_EXTS,
@@ -26,29 +27,12 @@ from app.core.config import (
     SUPPORTED_SUBTITLE_EXTS,
 )
 from app.core.path_resolver import resolve_physical_path
+from app.core.user_rules import extract_catalog_id, load_user_rules
 from app.models.entities import AssetFile, AssetUnit, Collection, Superset, SupersetUnitLink, LibraryRoot
 
 logger = logging.getLogger("museflow.catalog_importer")
 
-COVER_CACHE_DIR = DATA_DIR / "cache" / "covers"
-COVER_CACHE_DIR.mkdir(parents=True, exist_ok=True)
 PLUGINS_DIR = DATA_DIR / "plugins"
-
-# Generic catalog work identifier pattern (e.g. AB123456, ALB888777, ISBN/ISRC/Catalog 2-3 letter prefix + 6-8 digits, excluding camera/video IDs)
-WORK_CODE_PATTERN = re.compile(
-    r"(?<![A-Za-z0-9])(?!(?:DSC|IMG|VID|PXL|MOV|DJI|SHOT|PORT|AV|BV|SM|CV|DF|EA|EE|EQ|FE)\d)([A-Z]{2,3}\d{6,8})(?![A-Za-z0-9])",
-    re.IGNORECASE,
-)
-
-
-def extract_work_code(text: str) -> Optional[str]:
-    """Extracts generic catalog work code from directory or file name."""
-    if not text:
-        return None
-    m = WORK_CODE_PATTERN.search(text)
-    if m:
-        return m.group(1).upper()
-    return None
 
 
 def _load_external_catalog_plugin():
@@ -69,15 +53,15 @@ def _load_external_catalog_plugin():
 
 
 def fetch_and_cache_catalog_meta(
-    work_code: str,
+    catalog_id: str,
     client: Optional[httpx.Client] = None,
     download_cover: bool = True,
 ) -> Optional[dict]:
     """
-    Loads work metadata from local cache or delegates to an optional external user plugin
+    Loads item metadata from local cache or delegates to an optional external user plugin
     located in DATA_DIR/plugins/. Core repository contains zero domain-specific endpoints.
     """
-    cache_meta_file = COVER_CACHE_DIR / f"{work_code}.json"
+    cache_meta_file = COVER_CACHE_DIR / f"{catalog_id}.json"
 
     if cache_meta_file.exists():
         try:
@@ -85,7 +69,7 @@ def fetch_and_cache_catalog_meta(
                 data = json.load(f)
                 if data:
                     if "code" not in data:
-                        data["code"] = work_code
+                        data["code"] = catalog_id
                     return data
         except Exception:
             pass
@@ -93,14 +77,15 @@ def fetch_and_cache_catalog_meta(
     plugin = _load_external_catalog_plugin()
     if plugin and hasattr(plugin, "fetch_remote_catalog_meta"):
         try:
+            COVER_CACHE_DIR.mkdir(parents=True, exist_ok=True)
             return plugin.fetch_remote_catalog_meta(
-                work_code=work_code,
+                catalog_id,
                 cache_dir=COVER_CACHE_DIR,
                 client=client,
                 download_cover=download_cover,
             )
         except Exception as e:
-            logger.warning(f"External catalog plugin failed for {work_code}: {e}")
+            logger.warning(f"External catalog plugin failed for {catalog_id}: {e}")
 
     return None
 
@@ -155,7 +140,7 @@ def fast_scan_folder_media(folder: Path, max_depth: int = 4) -> List[Path]:
                         if ext in ALL_MEDIA_EXTS:
                             results.append(Path(entry.path))
                     elif entry.is_dir(follow_symlinks=False):
-                        if depth > 1 and extract_work_code(entry.name):
+                        if depth > 1 and extract_catalog_id(entry.name):
                             continue
                         if depth + 1 <= max_depth:
                             _walk(Path(entry.path), depth + 1)
@@ -178,13 +163,15 @@ def discover_audio_work_targets(base_path: Path, max_depth: int = 4) -> Tuple[Li
     work_targets: List[Tuple[Path, Optional[str]]] = []
     loose_media_files: List[Path] = []
 
+    user_rules = load_user_rules()
+
     def _walk_dir(curr_path: Path, depth: int):
         if depth > max_depth:
             return
 
-        wcode = extract_work_code(curr_path.name)
-        if wcode and depth > 0:
-            work_targets.append((curr_path, wcode))
+        cid = extract_catalog_id(curr_path.name, user_rules)
+        if cid and depth > 0:
+            work_targets.append((curr_path, cid))
             return
 
         has_direct_media = False
@@ -205,7 +192,7 @@ def discover_audio_work_targets(base_path: Path, max_depth: int = 4) -> Tuple[Li
         except Exception:
             return
 
-        has_nested_coded = any(extract_work_code(d.name) for d in sub_dirs)
+        has_nested_coded = any(extract_catalog_id(d.name, user_rules) for d in sub_dirs)
 
         if depth > 0 and has_direct_media and not has_nested_coded:
             work_targets.append((curr_path, None))
@@ -306,23 +293,25 @@ def import_catalog_library(
             session.commit()
 
     total_targets = len(work_targets)
-    for idx, (folder, work_code) in enumerate(work_targets, 1):
+    for idx, (folder, catalog_id) in enumerate(work_targets, 1):
         folder_name = folder.name
-        logger.info(f"[{idx}/{total_targets}] Ingesting: {folder_name} (Code: {work_code})")
+        logger.info(f"[{idx}/{total_targets}] Ingesting: {folder_name} (Code: {catalog_id})")
 
         meta = None
-        if work_code:
-            meta = fetch_and_cache_catalog_meta(work_code, http_client)
+        if catalog_id:
+            meta = fetch_and_cache_catalog_meta(catalog_id, http_client)
 
         col = session.exec(select(Collection).where(Collection.folder_path == str(folder))).first()
+        creator_label = (meta.get("creator") or meta.get("publisher") or meta.get("author")) if meta else None
+        contributors = (meta.get("contributors") or []) if meta else []
         if not col:
             if meta and meta.get("title"):
-                col_name = f"[{work_code}] {meta['title']}"
+                col_name = f"[{catalog_id}] {meta['title']}"
                 desc_parts = []
-                if meta.get("circle"):
-                    desc_parts.append(f"创作者: {meta['circle']}")
-                if meta.get("vas"):
-                    desc_parts.append(f"演职员: {', '.join(meta['vas'])}")
+                if creator_label:
+                    desc_parts.append(f"创作者: {creator_label}")
+                if contributors:
+                    desc_parts.append(f"演职员: {', '.join(contributors)}")
                 if meta.get("tags"):
                     desc_parts.append(f"标签: {', '.join(meta['tags'])}")
                 col_desc = " | ".join(desc_parts)
@@ -340,13 +329,13 @@ def import_catalog_library(
             session.refresh(col)
             created_collections += 1
         elif meta and (not col.description or "创作者:" not in col.description):
-            if meta.get("title") and work_code and not col.name.startswith(f"[{work_code}"):
-                col.name = f"[{work_code}] {meta['title']}"
+            if meta.get("title") and catalog_id and not col.name.startswith(f"[{catalog_id}"):
+                col.name = f"[{catalog_id}] {meta['title']}"
             desc_parts = []
-            if meta.get("circle"):
-                desc_parts.append(f"创作者: {meta['circle']}")
-            if meta.get("vas"):
-                desc_parts.append(f"演职员: {', '.join(meta['vas'])}")
+            if creator_label:
+                desc_parts.append(f"创作者: {creator_label}")
+            if contributors:
+                desc_parts.append(f"演职员: {', '.join(contributors)}")
             if meta.get("tags"):
                 desc_parts.append(f"标签: {', '.join(meta['tags'])}")
             col.description = " | ".join(desc_parts)
@@ -362,7 +351,7 @@ def import_catalog_library(
         subtitle_files = [f for f in media_files if f.suffix.lower() in SUPPORTED_SUBTITLE_EXTS]
         image_files = [f for f in media_files if f.suffix.lower() in SUPPORTED_IMAGE_EXTS]
 
-        cached_cover_path = COVER_CACHE_DIR / f"{work_code}.jpg" if work_code else None
+        cached_cover_path = COVER_CACHE_DIR / f"{catalog_id}.jpg" if catalog_id else None
 
         cand_cover = None
         for img in image_files:

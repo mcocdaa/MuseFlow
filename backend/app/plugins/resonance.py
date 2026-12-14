@@ -4,6 +4,7 @@ from typing import Any, Dict, List, Optional, Set
 from sqlmodel import Session, select
 from app.models.entities import AssetUnit, AssetUnitTagLink, TelemetryLog
 from app.plugins.base import BaseRecommender
+from app.services.series_projection import build_all_series_cards, get_collection_descendants
 from app.services.preference_engine import (
     TagAffinityProfile,
     compute_unit_composite_score,
@@ -24,8 +25,6 @@ class ResonanceRecommender(BaseRecommender):
         limit: Optional[int] = None,
         offset: int = 0,
     ) -> List[AssetUnit]:
-        from app.plugins.registry import get_collection_descendants
-
         now = datetime.now(timezone.utc)
         query = select(AssetUnit)
         unit_type = context.get("unit_type")
@@ -95,8 +94,6 @@ class ResonanceRecommender(BaseRecommender):
         limit: Optional[int] = None,
         offset: int = 0,
     ) -> List[Dict[str, Any]]:
-        from app.plugins.registry import build_all_series_cards
-
         now = datetime.now(timezone.utc)
         cards = build_all_series_cards(session, context)
         if not cards:

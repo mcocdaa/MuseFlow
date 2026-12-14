@@ -1,12 +1,13 @@
 {
-  "_comment": "MuseFlow 用户专属规则配置文件示例。复制此文件至 backend/data/config/user_rules.json 或通过环境变量 MUSEFLOW_USER_RULES 指定路径。",
+  "_comment": "MuseFlow user rules configuration template. Copy to backend/data/config/user_rules.json or set MUSEFLOW_USER_RULES.",
   "creator_aliases": {
     "创作者旧名称": "创作者标准名",
     "示例艺术家Official": "示例艺术家"
   },
-  "va_aliases": {
-    "示例演职员(旧名)": "示例演职员"
+  "contributor_aliases": {
+    "示例协作者(旧名)": "示例协作者"
   },
+  "facet_aliases": {},
   "domain_aliases": {
     "Spatial Audio": "空间音频",
     "Ambient": "自然环境音"
@@ -17,8 +18,14 @@
   },
   "workflow_mapping": {
     "待分类": "待整理",
-    "待翻译": "待翻译"
+    "收件箱": "待整理",
+    "已完成": "已归档"
   },
+  "workflow_isolation_subfolder": "待整理",
+  "workflow_isolation_keywords": [],
+  "workflow_isolation_extensions": [".srt", ".vtt", ".lrc"],
+  "catalog_id_patterns": [],
+  "catalog_id_overrides": {},
   "creator_parent_dirs": [
     "创作者归档"
   ],
@@ -30,11 +37,9 @@
     "器乐纯音": ["古典交响", "钢琴独奏"]
   },
   "strip_suffixes": [
-    "老师",
     "工作室",
     "Official",
-    "频道",
-    "社团"
+    "频道"
   ],
   "slang_filter": [
     "测试过滤词A",
@@ -53,9 +58,9 @@
     "Cache",
     "Thumbnails"
   ],
-  "atomic_album_containers": [
-    "摄影画册",
-    "漫画连载"
+  "atomic_bundle_containers": [
+    "摄影集",
+    "多轨工程"
   ],
   "container_bucket_dirs": [
     "待分类",
@@ -66,6 +71,6 @@
     "^(bonus|extras|booklet|scans)$"
   ],
   "non_creator_patterns": [
-    "^(?:\\d+月专享|.*直播回放)$"
+    "^(?:\\d+月专享|.*特辑)$"
   ]
 }

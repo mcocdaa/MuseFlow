@@ -2,15 +2,14 @@
 MuseFlow (灵眸流) — 通用标签类组织与分类层级管理器 (Tag Organizer & Hierarchy Manager)
 
 核心设计：
-1. 面向对象 5 大核心元类 (TagClass)：
-   - media_kind (媒体形态): 音频、视频、图片、复合媒体、有声专辑、独立画册
+1. 面向对象 4 大通用核心元类 (TagClass)：
+   - media_kind (媒体形态): 音频、视频、图片、复合媒体
    - domain (题材流派): 题材/流派/分类，支持多级树形继承与动态挂载
-   - creator (创作者/社团): 创作者、社团、艺术家
-   - va (声优/演职员): 声优、配音演员、演职员
-   - workflow (状态分流): 待整理、待翻译、已汉化、已归档
-2. 零侵入与通用性：核心代码不硬编码任何私有创作者别名或称号规约，统一由外部 `user_rules.json` 驱动。
-3. 跨元类同名消歧：支持同一名称在正交元类（如 va 与 creator）独立共存，互不覆盖。
-4. 官方元数据与缓存无损对齐：自动映射本地元数据缓存（含标题逆向匹配修复缺失作品编号）。
+   - creator (创作者/出品方): 创作者、艺术家、工作室
+   - workflow (状态分流): 待整理、已归档（其余工作流状态由 user_rules.json 注入）
+2. 零侵入与通用性：核心代码不硬编码任何垂直领域词表、作品编号正则或特定创作者别名，统一由外部 `user_rules.json` 驱动。
+3. 跨元类同名消歧：支持同一名称在正交元类间独立共存，互不覆盖。
+4. 缓存元数据无损对齐：自动映射外部插件缓存元数据。
 5. 跨语言同义词归一化与分类树分层重组：自动合并多语言同义标签并写入 TagAlias。
 6. 方案 A 物理落点锚点唯一性与缓存失效维护。
 """
@@ -22,16 +21,19 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 from sqlalchemy import text
 from sqlmodel import Session, select, func
 
+from app.core.config import COVER_CACHE_DIR
 from app.models.entities import AssetFile, AssetUnit, AssetUnitTagLink, Collection, Tag, TagClass, TagAlias
 from app.services.tag_service import TagHierarchyCacheManager, normalize_tag_name
-from app.services.catalog_importer import extract_work_code, fetch_and_cache_catalog_meta, COVER_CACHE_DIR, WORK_CODE_PATTERN
+from app.services.catalog_importer import fetch_and_cache_catalog_meta
 from app.services.reverse_tagger import get_or_create_tag_fast, is_valid_creator_candidate
 from app.core.user_rules import (
-    load_user_rules,
-    apply_creator_cleaning,
-    apply_va_cleaning,
-    apply_domain_cleaning,
     UserRules,
+    apply_contributor_cleaning,
+    apply_creator_cleaning,
+    apply_domain_cleaning,
+    extract_catalog_id,
+    find_all_catalog_ids,
+    load_user_rules,
 )
 
 logger = logging.getLogger("museflow.tag_organizer")
@@ -69,25 +71,22 @@ def ensure_all_classes_and_tags(session: Session, user_rules: Optional[UserRules
     core_defs = [
         ("media_kind", "媒体形态", "film", "#3b82f6", False),
         ("domain", "核心题材", "sparkles", "#8b5cf6", True),
-        ("creator", "创作者/社团", "users", "#a855f7", True),
+        ("creator", "创作者", "users", "#a855f7", True),
         ("workflow", "状态分流", "git-branch", "#10b981", False),
     ]
-    optional_defs = [
-        ("character", "角色人设", "user-check", "#ec4899", False),
-        ("interaction", "互动表现", "flame", "#f43f5e", False),
-        ("spec", "语种与声学", "headphones", "#06b6d4", False),
-        ("va", "声优/演职员", "mic", "#f59e0b", False),
-    ]
+    core_codes = {d[0] for d in core_defs}
 
-    needed_optional_codes = set(user_rules.class_reassignments.keys()) | set(user_rules.class_hierarchies.keys())
-    if user_rules.va_aliases:
-        needed_optional_codes.add("va")
+    needed_custom_codes = (
+        set(user_rules.class_reassignments.keys())
+        | set(user_rules.class_hierarchies.keys())
+        | set(user_rules.facet_aliases.keys())
+    )
+    if user_rules.contributor_class_code:
+        needed_custom_codes.add(user_rules.contributor_class_code)
     if user_rules.spec_keyword_rules:
-        needed_optional_codes.add("spec")
+        needed_custom_codes.add("spec")
 
-    active_defs = list(core_defs) + [d for d in optional_defs if d[0] in needed_optional_codes or d[0] in class_map]
-
-    for code, dname, icon, color, is_req in active_defs:
+    for code, dname, icon, color, is_req in core_defs:
         if code not in class_map:
             tc = TagClass(
                 code=code,
@@ -101,6 +100,21 @@ def ensure_all_classes_and_tags(session: Session, user_rules: Optional[UserRules
             session.commit()
             session.refresh(tc)
             class_map[code] = tc
+
+    for custom_code in sorted(needed_custom_codes - core_codes):
+        if custom_code not in class_map:
+            tc = TagClass(
+                code=custom_code,
+                display_name=custom_code.replace("_", " ").title(),
+                icon="tag",
+                color="#6366f1",
+                is_required=False,
+                is_projectable=True,
+            )
+            session.add(tc)
+            session.commit()
+            session.refresh(tc)
+            class_map[custom_code] = tc
 
     return class_map
 
@@ -243,7 +257,8 @@ def reorganize_all_tags(session: Session) -> Dict[str, Any]:
     class_map = {k: v.id for k, v in class_map_objs.items()}
 
     cr_id = class_map.get("creator")
-    va_id = class_map.get("va")
+    contrib_code = user_rules.contributor_class_code
+    contrib_id = class_map.get(contrib_code) if contrib_code else None
     dom_id = class_map.get("domain")
     mk_id = class_map["media_kind"]
     wf_id = class_map.get("workflow")
@@ -284,20 +299,18 @@ def reorganize_all_tags(session: Session) -> Dict[str, Any]:
         "media_kind_assigned": 0,
         "coded_collections_processed": 0,
         "creator_links_added": 0,
-        "va_links_added": 0,
+        "contributor_links_added": 0,
         "domain_links_added": 0,
         "aliases_merged": 0,
         "hierarchy_organized": 0,
         "orphans_cleaned": 0,
     }
 
-    # 1. 媒体形态 (按需创建子形态，通用主形态保留)
+    # 1. 通用媒体形态
     t_audio = get_or_create_tag_fast(session, tag_by_norm, "音频", mk_id)
     t_video = get_or_create_tag_fast(session, tag_by_norm, "视频", mk_id)
     t_image = get_or_create_tag_fast(session, tag_by_norm, "图片", mk_id)
     t_bundle = get_or_create_tag_fast(session, tag_by_norm, "复合媒体", mk_id)
-    t_coded_audio: Optional[Tag] = None
-    t_album_image: Optional[Tag] = None
 
     units = session.exec(select(AssetUnit)).all()
     stats["total_units"] = len(units)
@@ -308,11 +321,13 @@ def reorganize_all_tags(session: Session) -> Dict[str, Any]:
     def _resolve_col_code(col: Optional[Collection]) -> Optional[str]:
         if not col:
             return None
-        code = extract_work_code(col.name or "") or (extract_work_code(col.folder_path) if col.folder_path else None)
+        code = extract_catalog_id(col.name or "", user_rules) or (
+            extract_catalog_id(col.folder_path, user_rules) if col.folder_path else None
+        )
         if code:
             return code
         raw_text = f"{col.name or ''} {col.folder_path or ''}"
-        for k_prefix, target_code in user_rules.folder_code_overrides.items():
+        for k_prefix, target_code in user_rules.catalog_id_overrides.items():
             if k_prefix in raw_text:
                 return target_code
         norm_text = re.sub(r"[\s'\"”’“‘「」『』≪≫《》～~]", "", raw_text)
@@ -342,40 +357,27 @@ def reorganize_all_tags(session: Session) -> Dict[str, Any]:
     unit_code_by_uid: Dict[int, str] = {}
     for u in units:
         fp = unit_path_map.get(u.id, "")
-        fp_codes = [m.upper() for m in WORK_CODE_PATTERN.findall(fp)]
+        fp_codes = find_all_catalog_ids(fp, user_rules)
         col_code = col_code_map.get(u.collection_id) if u.collection_id else None
-        # 优先采用文件路径最深层的具体作品编号，回退至所属 Collection 的作品编号
         unit_code = fp_codes[-1] if fp_codes else col_code
-        is_coded = bool(unit_code)
-        is_atomic = bool((u.dynamic_attributes or {}).get("is_atomic_work"))
         if unit_code:
             units_by_code.setdefault(unit_code, []).append(u)
             unit_code_by_uid[u.id] = unit_code
 
         if u.unit_type == "audio":
-            assign_link_fast(session, existing_links, new_links, u.id, t_audio.id, is_primary=not is_coded)
-            if is_coded:
-                if t_coded_audio is None:
-                    t_coded_audio = get_or_create_tag_fast(session, tag_by_norm, "有声专辑", mk_id, parent_id=t_audio.id)
-                if t_coded_audio:
-                    assign_link_fast(session, existing_links, new_links, u.id, t_coded_audio.id, is_primary=True)
+            assign_link_fast(session, existing_links, new_links, u.id, t_audio.id, is_primary=True)
             stats["media_kind_assigned"] += 1
         elif u.unit_type == "video":
             assign_link_fast(session, existing_links, new_links, u.id, t_video.id, is_primary=True)
             stats["media_kind_assigned"] += 1
         elif u.unit_type == "image":
-            assign_link_fast(session, existing_links, new_links, u.id, t_image.id, is_primary=not is_atomic)
-            if is_atomic:
-                if t_album_image is None:
-                    t_album_image = get_or_create_tag_fast(session, tag_by_norm, "独立画册", mk_id, parent_id=t_image.id)
-                if t_album_image:
-                    assign_link_fast(session, existing_links, new_links, u.id, t_album_image.id, is_primary=True)
+            assign_link_fast(session, existing_links, new_links, u.id, t_image.id, is_primary=True)
             stats["media_kind_assigned"] += 1
         elif u.unit_type == "bundle":
             assign_link_fast(session, existing_links, new_links, u.id, t_bundle.id, is_primary=True)
             stats["media_kind_assigned"] += 1
 
-    # 2. 映射作品官方缓存元数据（仅当库中实际存在带编号作品时按需挂载根节点）
+    # 2. 映射外部插件缓存元数据（仅当配置了目录编号且缓存命中时执行）
     t_domain_root: Optional[Tag] = None
     if units_by_code and dom_id and user_rules.domain_root_name:
         t_domain_root = get_or_create_tag_fast(session, tag_by_norm, user_rules.domain_root_name, dom_id)
@@ -389,49 +391,49 @@ def reorganize_all_tags(session: Session) -> Dict[str, Any]:
 
     official_domain_pairs: Set[Tuple[int, str]] = set()
     official_unit_creator_name: Dict[int, str] = {}
-    for work_code, code_units in units_by_code.items():
-        meta = meta_by_code.get(work_code)
+    for catalog_code, code_units in units_by_code.items():
+        meta = meta_by_code.get(catalog_code)
         if not meta:
-            meta = fetch_and_cache_catalog_meta(work_code, download_cover=False)
+            meta = fetch_and_cache_catalog_meta(catalog_code, download_cover=False)
             if meta:
-                meta_by_code[work_code] = meta
+                meta_by_code[catalog_code] = meta
         if not meta or not code_units:
             continue
 
         stats["coded_collections_processed"] += 1
 
-        # A. Circle -> creator
-        circle = meta.get("circle")
-        if circle and circle.strip() and cr_id:
-            clean_circle = apply_creator_cleaning(circle.strip(), user_rules)
-            if is_valid_creator_candidate(clean_circle, user_rules):
-                c_tag = get_or_create_tag_fast(session, tag_by_norm, clean_circle, cr_id)
+        # A. Creator / publisher -> creator
+        creator_val = meta.get("creator") or meta.get("publisher") or meta.get("author")
+        if creator_val and str(creator_val).strip() and cr_id:
+            clean_creator = apply_creator_cleaning(str(creator_val).strip(), user_rules)
+            if is_valid_creator_candidate(clean_creator, user_rules):
+                c_tag = get_or_create_tag_fast(session, tag_by_norm, clean_creator, cr_id)
                 if c_tag:
                     for u in code_units:
-                        official_unit_creator_name[u.id] = clean_circle
+                        official_unit_creator_name[u.id] = clean_creator
                         assign_link_fast(session, existing_links, new_links, u.id, c_tag.id, is_primary=True)
                         stats["creator_links_added"] += 1
 
-        # B. VAs -> va
-        vas = meta.get("vas", [])
-        if vas and isinstance(vas, list) and va_id:
-            for va_name in vas:
-                v_clean = apply_va_cleaning(va_name.strip(), user_rules)
+        # B. Contributors -> configured contributor facet
+        contributors = meta.get("contributors", [])
+        if contributors and isinstance(contributors, list) and contrib_id:
+            for contrib_name in contributors:
+                v_clean = apply_contributor_cleaning(str(contrib_name).strip(), user_rules)
                 if v_clean and v_clean.lower() != "n/a" and len(v_clean) <= 30:
-                    v_tag = get_or_create_tag_fast(session, tag_by_norm, v_clean, va_id)
+                    v_tag = get_or_create_tag_fast(session, tag_by_norm, v_clean, contrib_id)
                     if v_tag:
                         for u in code_units:
                             assign_link_fast(session, existing_links, new_links, u.id, v_tag.id, is_primary=False)
-                            stats["va_links_added"] += 1
+                            stats["contributor_links_added"] += 1
 
-        # C. Tags -> 全量路由至对应正交元类 (domain / character / interaction / spec)，不截断
+        # C. Tags -> 路由至对应正交元类
         meta_tags = meta.get("tags", [])
         if meta_tags and isinstance(meta_tags, list) and dom_id:
             for d_name in meta_tags:
-                d_clean = apply_domain_cleaning(d_name.strip(), user_rules)
+                d_clean = apply_domain_cleaning(str(d_name).strip(), user_rules)
                 if (
                     2 <= len(d_clean) <= 20
-                    and not WORK_CODE_PATTERN.match(d_clean)
+                    and not extract_catalog_id(d_clean, user_rules)
                     and d_clean not in user_rules.slang_filter
                     and d_clean not in user_rules.ignore_segments
                 ):
@@ -505,7 +507,7 @@ def reorganize_all_tags(session: Session) -> Dict[str, Any]:
                     session.add(t)
                     cr_by_name[clean_name] = t
 
-        # 若带编号作品已拥有官方元数据社团 (official_unit_creator_name)，自动剥离同单元上残留的其他非官方 creator 标签（如汉化组名）
+        # 若缓存元数据已提供标准创作者，自动剥离同单元上残留的其他非标准 creator 标签
         if official_unit_creator_name:
             cr_id_set = {t.id for t in session.exec(select(Tag).where(Tag.tag_class_id == cr_id)).all() if t.id}
             for uid, off_cname in official_unit_creator_name.items():
@@ -520,10 +522,17 @@ def reorganize_all_tags(session: Session) -> Dict[str, Any]:
                         )
                         existing_links.discard((uid, tid))
 
-    if va_id:
+    if contrib_id and user_rules.contributor_aliases:
         stats["aliases_merged"] += _merge_alias_map_in_class(
-            session, user_rules.va_aliases, va_id, tag_by_norm, existing_links
+            session, user_rules.contributor_aliases, contrib_id, tag_by_norm, existing_links
         )
+
+    for facet_code, alias_map in user_rules.facet_aliases.items():
+        facet_cid = class_map.get(facet_code)
+        if facet_cid and alias_map:
+            stats["aliases_merged"] += _merge_alias_map_in_class(
+                session, alias_map, facet_cid, tag_by_norm, existing_links
+            )
 
     if dom_id:
         combined_dom_aliases = dict(user_rules.domain_mapping)
@@ -798,86 +807,33 @@ def reorganize_all_tags(session: Session) -> Dict[str, Any]:
                 session.add_all(spec_links[i : i + 2000])
                 session.flush()
 
-    # 7.5 基于伴随字幕/歌词文件 (subtitle / .lrc) 与物理工作流目录自动对齐并自愈 workflow 状态
+    # 7.5 依据外部 user_rules.workflow_mapping 对齐并自愈通用 workflow 状态
     if wf_id and user_rules.workflow_mapping:
         wf_tags = session.exec(select(Tag).where(Tag.tag_class_id == wf_id)).all()
         wf_by_name = {t.name: t for t in wf_tags}
-        t_localized = wf_by_name.get("已汉化") or get_or_create_tag_fast(session, tag_by_norm, "已汉化", wf_id)
-        t_untranslated = wf_by_name.get("待翻译") or get_or_create_tag_fast(session, tag_by_norm, "待翻译", wf_id)
         t_archived = wf_by_name.get("已归档") or get_or_create_tag_fast(session, tag_by_norm, "已归档", wf_id)
         t_pending = wf_by_name.get("待整理") or get_or_create_tag_fast(session, tag_by_norm, "待整理", wf_id)
-
-        untrans_dir_names = {k for k, v in user_rules.workflow_mapping.items() if v == "待翻译"}
-        pending_dir_names = {k for k, v in user_rules.workflow_mapping.items() if v == "待整理"}
-
-        sub_unit_ids = set(
-            session.exec(
-                select(AssetFile.asset_unit_id).where(
-                    (AssetFile.role == "subtitle")
-                    | ((AssetFile.role == "lyrics") & (AssetFile.extension != ".cue"))
-                    | (AssetFile.extension.in_([".lrc", ".srt", ".vtt", ".ass", ".ssa", ".slc"]))
-                )
-            ).all()
-        )
-        loc_keywords = (
-            "汉化", "漢化", "中国翻訳", "中字", "字幕", "简体", "簡体", "繁体", "繁體",
-            "[chinese]", "(chinese)", "[gb]", "中文版", "中文翻译", "中文台本",
-        )
-        localized_col_ids: Set[int] = set()
-        localized_work_codes: Set[str] = set()
-        for u in units:
-            if u.id in sub_unit_ids:
-                if u.collection_id and u.collection_id in col_code_map:
-                    localized_col_ids.add(u.collection_id)
-                ucode = unit_code_by_uid.get(u.id)
-                if ucode:
-                    localized_work_codes.add(ucode)
-        for cid, col in cols_by_id.items():
-            # 仅对作品级集合检查完整路径，对分类桶集合仅检查集合名称中的明确汉化字样
-            c_text = f"{col.name or ''} {col.folder_path or ''}".lower() if cid in col_code_map else (col.name or "").lower()
-            if any(kw in c_text for kw in loc_keywords):
-                localized_col_ids.add(cid)
 
         wf_links: List[AssetUnitTagLink] = []
         stale_wf_pairs: List[Tuple[int, int]] = []
         for u in units:
             fp = unit_path_map.get(u.id, "")
-            parts = {s.strip() for s in fp.replace("\\", "/").split("/")[:-1] if s.strip()}
-            in_untrans_dir = bool(parts & untrans_dir_names)
-            in_pending_dir = bool(parts & pending_dir_names)
-            ucode = unit_code_by_uid.get(u.id)
-
-            if in_untrans_dir:
-                if t_untranslated:
-                    assign_link_fast(session, existing_links, wf_links, u.id, t_untranslated.id, is_primary=True)
-                if t_localized and (u.id, t_localized.id) in existing_links:
-                    stale_wf_pairs.append((u.id, t_localized.id))
-                if t_archived and (u.id, t_archived.id) in existing_links:
-                    stale_wf_pairs.append((u.id, t_archived.id))
-            else:
-                if t_untranslated and (u.id, t_untranslated.id) in existing_links:
-                    stale_wf_pairs.append((u.id, t_untranslated.id))
-                if not in_pending_dir and t_pending and (u.id, t_pending.id) in existing_links:
-                    stale_wf_pairs.append((u.id, t_pending.id))
-
-                dyn = u.dynamic_attributes or {}
-                tracks_text = " ".join(
-                    f"{tr.get('title', '')} {tr.get('sub_folder', '')}" for tr in dyn.get("tracks", [])
-                ).lower()
-                u_title_lower = f"{u.title or ''} {tracks_text}".lower()
-                already_loc_coded = bool(ucode and t_localized and (u.id, t_localized.id) in existing_links)
-                has_loc = (
-                    (u.id in sub_unit_ids)
-                    or (u.collection_id in localized_col_ids)
-                    or (bool(ucode) and ucode in localized_work_codes)
-                    or any(kw in u_title_lower for kw in loc_keywords)
-                    or already_loc_coded
+            parts = [s.strip() for s in fp.replace("\\", "/").split("/")[:-1] if s.strip()]
+            matched_wf_names = [user_rules.workflow_mapping[p] for p in parts if p in user_rules.workflow_mapping]
+            if matched_wf_names:
+                target_wf_name = matched_wf_names[-1]
+                target_wf_tag = wf_by_name.get(target_wf_name) or get_or_create_tag_fast(
+                    session, tag_by_norm, target_wf_name, wf_id
                 )
-                if has_loc and t_localized:
-                    assign_link_fast(session, existing_links, wf_links, u.id, t_localized.id, is_primary=not in_pending_dir)
-                    if t_archived and (u.id, t_archived.id) in existing_links:
+                if target_wf_tag:
+                    wf_by_name[target_wf_name] = target_wf_tag
+                    assign_link_fast(session, existing_links, wf_links, u.id, target_wf_tag.id, is_primary=True)
+                    if t_archived and target_wf_tag.id != t_archived.id and (u.id, t_archived.id) in existing_links:
                         stale_wf_pairs.append((u.id, t_archived.id))
-                elif not in_pending_dir and t_archived:
+            else:
+                if t_pending and (u.id, t_pending.id) in existing_links:
+                    stale_wf_pairs.append((u.id, t_pending.id))
+                if t_archived:
                     assign_link_fast(session, existing_links, wf_links, u.id, t_archived.id, is_primary=True)
 
         for uid, tid in stale_wf_pairs:
@@ -892,29 +848,6 @@ def reorganize_all_tags(session: Session) -> Dict[str, Any]:
                 session.add_all(wf_links[i : i + 2000])
                 session.flush()
 
-        # 消除互斥冲突：若同一单元同时拥有 已汉化 与 待翻译/已归档，移除 待翻译/已归档；若拥有 待整理 与 已归档，移除 已归档
-        if t_localized and t_untranslated:
-            session.execute(
-                text("""
-                    DELETE FROM asset_unit_tag_link
-                    WHERE tag_id = :untrans_id
-                      AND unit_id IN (
-                          SELECT unit_id FROM asset_unit_tag_link WHERE tag_id = :loc_id
-                      )
-                """),
-                {"untrans_id": t_untranslated.id, "loc_id": t_localized.id},
-            )
-        if t_localized and t_archived:
-            session.execute(
-                text("""
-                    DELETE FROM asset_unit_tag_link
-                    WHERE tag_id = :arch_id
-                      AND unit_id IN (
-                          SELECT unit_id FROM asset_unit_tag_link WHERE tag_id = :loc_id
-                      )
-                """),
-                {"arch_id": t_archived.id, "loc_id": t_localized.id},
-            )
         if t_pending and t_archived:
             session.execute(
                 text("""
@@ -931,7 +864,7 @@ def reorganize_all_tags(session: Session) -> Dict[str, Any]:
     # 8. 清理孤立废弃标签（仅保护通用核心标签与 user_rules 显式声明的层级根节点）
     all_db_tags = session.exec(select(Tag)).all()
     protected_system_names = {
-        "音频", "视频", "图片", "复合媒体", "有声专辑", "独立画册",
+        "音频", "视频", "图片", "复合媒体",
         "待整理", "已归档",
     }
     if user_rules.domain_root_name:

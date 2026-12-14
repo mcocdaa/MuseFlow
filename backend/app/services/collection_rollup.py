@@ -4,8 +4,7 @@ from collections import defaultdict
 from sqlmodel import Session, select
 from app.models.entities import Collection, AssetUnit
 
-from app.core.user_rules import load_user_rules
-from app.services.catalog_importer import WORK_CODE_PATTERN as WORK_CODE_REGEX
+from app.core.user_rules import extract_catalog_id, load_user_rules
 
 DISC_REGEX = re.compile(r'^(disc|cd|vol|part|volume)[\s\._-]*\d+$', re.IGNORECASE)
 
@@ -51,10 +50,11 @@ def find_canonical_work_collection(col: Collection, col_map: Dict[int, Collectio
         else:
             break
 
-    # 1. 在从 col 到根的祖先链中，从最高祖先往下查找第一个拥有标准作品编号的目录（即作品根目录）
+    # 1. 在从 col 到根的祖先链中，从最高祖先往下查找第一个命中用户配置目录编号的目录（即作品根目录）
+    user_rules = load_user_rules()
     for ancestor in reversed(chain):
         anc_str = f"{ancestor.name or ''} {ancestor.folder_path or ''}"
-        if WORK_CODE_REGEX.search(anc_str):
+        if extract_catalog_id(anc_str, user_rules):
             if ancestor.id != col.id:
                 return ancestor
             else:
@@ -183,7 +183,7 @@ def is_eligible_series_container(col: Collection, unit_count: int) -> bool:
         return False
     if "旗下独立系列作品" in (col.description or ""):
         return False
-    if WORK_CODE_REGEX.search(f"{col.name} {col.folder_path or ''}"):
+    if extract_catalog_id(f"{col.name} {col.folder_path or ''}"):
         return False
     if is_accessory_collection_name(col.name):
         return False
@@ -193,7 +193,7 @@ def is_eligible_series_container(col: Collection, unit_count: int) -> bool:
 def clean_series_name(name: str) -> str:
     """清理提取出的系列名称中的演职员标注、作者信息、多余标点与后缀"""
     name = re.sub(
-        r'[-_ ]*(?:--|-)?(?:CV|cv|Cast|cast|演职员|配音|作者|出品|By|by)[:：\s]*\S+.*$',
+        r'[-_ ]*(?:--|-)?(?:Cast|cast|演职员|配音|作者|出品|By|by)[:：\s]*\S+.*$',
         '',
         name,
         flags=re.IGNORECASE

@@ -59,11 +59,14 @@ def generate_triage_plan(payload: PlanRequest, session: Session = Depends(get_se
                 update_mtime_to_release=update_mtime,
             )
         elif payload.rule == "workflow_subfolder_isolation":
-            subfolder = opts.get("untranslated_subfolder_name", "待整理")
+            subfolder = opts.get("subfolder_name") or opts.get("target_subfolder")
             plan = plan_workflow_subfolder_isolation(
                 session=session,
                 target_folder_str=payload.folder_path,
-                untranslated_subfolder_name=subfolder,
+                subfolder_name=subfolder,
+                match_keywords=opts.get("match_keywords"),
+                match_extensions=opts.get("match_extensions"),
+                invert_match=bool(opts.get("invert_match", True)),
             )
         elif payload.rule == "custom_topology":
             mapping = opts.get("topology_mapping", {})

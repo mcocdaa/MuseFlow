@@ -67,7 +67,7 @@ class AssignTagRequest(BaseModel):
 
 @router.get("/classes")
 def list_tag_classes(session: Session = Depends(get_session)):
-    """获取所有支持的标签元类 (媒体形态、题材、创作者、声优、工作流等)"""
+    """获取所有支持的标签元类 (媒体形态、题材、创作者、工作流及用户自定义维度)"""
     classes = session.exec(select(TagClass)).all()
     return classes
 
@@ -180,7 +180,7 @@ def api_delete_tag_class(
 
 @router.get("/presets")
 def api_list_taxonomy_presets():
-    """获取所有内置的领域分类体系预设模板 (音乐、播客、二次元/同人、摄影设计、技术教程)"""
+    """获取所有内置的领域分类体系预设模板 (音乐、播客、有声演播、摄影设计、技术教程)"""
     return list_taxonomy_presets()
 
 
@@ -763,17 +763,18 @@ def api_get_tag_suggestions(unit_id: int, session: Session = Depends(get_session
     suggestions = []
     seen_tag_ids = set(existing_tag_ids)
 
-    # 2.1 标准作品编号同享推荐
-    code_match = re.search(r"[A-Z]{2,4}\d{5,8}", full_text, re.I)
-    if code_match:
-        work_code = code_match.group(0).upper()
+    # 2.1 用户配置的目录编号同享推荐
+    from app.core.user_rules import extract_catalog_id
+
+    catalog_code = extract_catalog_id(full_text)
+    if catalog_code:
         # 查找带有该编号且拥有标签的其他资产
         peer_tags = session.exec(
             select(Tag, TagClass)
             .join(AssetUnitTagLink, AssetUnitTagLink.tag_id == Tag.id)
             .join(TagClass, Tag.tag_class_id == TagClass.id)
             .join(AssetUnit, AssetUnit.id == AssetUnitTagLink.unit_id)
-            .where(AssetUnit.title.ilike(f"%{work_code}%"), Tag.id.not_in(seen_tag_ids))
+            .where(AssetUnit.title.ilike(f"%{catalog_code}%"), Tag.id.not_in(seen_tag_ids))
             .limit(10)
         ).all()
         for t, tc in peer_tags:
@@ -784,7 +785,7 @@ def api_get_tag_suggestions(unit_id: int, session: Session = Depends(get_session
                     "tag_name": t.name,
                     "class_code": tc.code,
                     "class_name": tc.display_name,
-                    "reason": f"同编号「{work_code}」作品元数据",
+                    "reason": f"同编号「{catalog_code}」关联元数据",
                     "confidence": 0.96,
                 })
 

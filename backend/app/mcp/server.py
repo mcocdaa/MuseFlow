@@ -71,7 +71,7 @@ def get_library_stats() -> Dict[str, Any]:
 @mcp.tool()
 def get_taxonomy_tree(class_code: Optional[str] = None) -> List[Dict[str, Any]]:
     """
-    获取多维分类与标签树（支持按 class_code 筛选特定标签列，如 'domain', 'creator', 'va', 'character'）。
+    获取多维分类与标签树（支持按 class_code 筛选特定标签列，如 'domain', 'creator', 'workflow'）。
     返回每个标签的层级树、关联作品数 (unit_count) 与同义词别名 (aliases)，供外部 AI 深入分析并规整该列。
     """
     with Session(engine) as session:
