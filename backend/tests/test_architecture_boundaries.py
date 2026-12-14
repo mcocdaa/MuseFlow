@@ -167,3 +167,21 @@ def test_no_machine_local_host_paths_in_tracked_files() -> None:
                     violations.append(f"{rel}:{lineno} leaks host path ({kind}): {line.strip()}")
 
     assert not violations, "Host-path leaks detected in tracked files:\n" + "\n".join(violations)
+
+
+def test_no_regional_mirror_urls_in_lockfiles() -> None:
+    """Lockfiles must resolve from official registries, never regional mirror URLs."""
+    mirror_tokens = (
+        "pypi." + "tuna." + "tsing" + "hua",
+        "mirrors." + "tuna." + "tsing" + "hua",
+        "mirrors." + "ali" + "yun",
+        "npm" + "mirror",
+        "mirrors." + "us" + "tc",
+    )
+    for rel in ("backend/uv.lock", "frontend/pnpm-lock.yaml"):
+        path = REPO_ROOT / rel
+        if not path.is_file():
+            continue
+        text = path.read_text(encoding="utf-8").lower()
+        for token in mirror_tokens:
+            assert token not in text, f"{rel} leaks mirror URL token {token!r}"
