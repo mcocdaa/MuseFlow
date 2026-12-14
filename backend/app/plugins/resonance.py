@@ -1,14 +1,16 @@
 import random
-from typing import Dict, Any, List, Optional, Set
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional, Set
 from sqlmodel import Session, select
-from app.models.entities import AssetUnit, TelemetryLog, AssetUnitTagLink, Collection
+from app.models.entities import AssetUnit, AssetUnitTagLink, TelemetryLog
 from app.plugins.base import BaseRecommender
-from app.plugins.registry import build_all_series_cards
 from app.services.preference_engine import (
     TagAffinityProfile,
     compute_unit_composite_score,
+    evaluate_composite_components,
     is_unit_in_cooldown,
 )
+
 
 class ResonanceRecommender(BaseRecommender):
     name = "resonance"
@@ -20,8 +22,11 @@ class ResonanceRecommender(BaseRecommender):
         session: Session,
         context: Dict[str, Any],
         limit: Optional[int] = None,
-        offset: int = 0
+        offset: int = 0,
     ) -> List[AssetUnit]:
+        from app.plugins.registry import get_collection_descendants
+
+        now = datetime.now(timezone.utc)
         query = select(AssetUnit)
         unit_type = context.get("unit_type")
         if unit_type:
@@ -32,7 +37,6 @@ class ResonanceRecommender(BaseRecommender):
 
         collection_id = context.get("collection_id")
         if collection_id:
-            from app.plugins.registry import get_collection_descendants
             descendants = get_collection_descendants(session, collection_id)
             query = query.where(AssetUnit.collection_id.in_(descendants))
 
@@ -44,10 +48,8 @@ class ResonanceRecommender(BaseRecommender):
         if not units:
             return []
 
-        # 1. 构建用户全局标签亲和画像
-        affinity_profile = TagAffinityProfile.build_profile(session)
+        affinity_profile = TagAffinityProfile.build_profile(session, now_utc=now)
 
-        # 2. 预加载标签链接与历史评分
         unit_tags_map: Dict[int, Set[int]] = {}
         for row in session.exec(select(AssetUnitTagLink.unit_id, AssetUnitTagLink.tag_id)).all():
             unit_tags_map.setdefault(row[0], set()).add(row[1])
@@ -55,27 +57,27 @@ class ResonanceRecommender(BaseRecommender):
         ratings_all = session.exec(
             select(TelemetryLog).where(TelemetryLog.action == "rate")
         ).all()
-        rating_events_map = {}
+        rating_events_map: Dict[int, List[TelemetryLog]] = {}
         for r in ratings_all:
             rating_events_map.setdefault(r.unit_id, []).append(r)
 
-        # 3. 计算每个候选单元的共鸣评分并排序
         scored_units = []
         for u in units:
-            if is_unit_in_cooldown(u):
+            if is_unit_in_cooldown(u, now_utc=now):
                 continue
             u_comp = compute_unit_composite_score(
                 u,
-                rating_events=rating_events_map.get(u.id)
+                rating_events=rating_events_map.get(u.id),
+                now_utc=now,
             )
             u_tags = unit_tags_map.get(u.id, set())
             resonance_score = TagAffinityProfile.calculate_resonance_score(
                 u,
                 u_tags,
                 affinity_profile,
-                unit_composite_score=u_comp
+                unit_composite_score=u_comp,
+                now_utc=now,
             )
-            # 微量扰动防确定性死板
             jitter = random.uniform(0.0, 0.5)
             scored_units.append((resonance_score + jitter, u))
 
@@ -91,57 +93,73 @@ class ResonanceRecommender(BaseRecommender):
         session: Session,
         context: Dict[str, Any],
         limit: Optional[int] = None,
-        offset: int = 0
+        offset: int = 0,
     ) -> List[Dict[str, Any]]:
+        from app.plugins.registry import build_all_series_cards
+
+        now = datetime.now(timezone.utc)
         cards = build_all_series_cards(session, context)
         if not cards:
             return []
 
-        affinity_profile = TagAffinityProfile.build_profile(session)
+        affinity_profile = TagAffinityProfile.build_profile(session, now_utc=now)
 
-        # 预加载标签映射
-        unit_tags_map: Dict[int, Set[int]] = {}
-        for row in session.exec(select(AssetUnitTagLink.unit_id, AssetUnitTagLink.tag_id)).all():
-            unit_tags_map.setdefault(row[0], set()).add(row[1])
-
-        # 预加载代表单元以批量检测冷却状态
-        rep_ids = [c.get("representative_unit_id") or c.get("id") for c in cards]
-        rep_ids = [rid for rid in rep_ids if rid]
+        rep_ids = [
+            rid
+            for rid in (c.get("representative_unit_id") or c.get("id") for c in cards)
+            if rid is not None
+        ]
         rep_units_map = (
             {u.id: u for u in session.exec(select(AssetUnit).where(AssetUnit.id.in_(rep_ids))).all()}
             if rep_ids
             else {}
         )
+        ratings_all = (
+            session.exec(
+                select(TelemetryLog).where(
+                    TelemetryLog.action == "rate",
+                    TelemetryLog.unit_id.in_(rep_ids),
+                )
+            ).all()
+            if rep_ids
+            else []
+        )
+        rating_events_map: Dict[int, List[TelemetryLog]] = {}
+        for r in ratings_all:
+            rating_events_map.setdefault(r.unit_id, []).append(r)
 
-        # 为每个系列卡片计算整体共鸣分数
         scored_cards = []
         for c in cards:
             rep_id = c.get("representative_unit_id") or c.get("id")
             rep_unit = rep_units_map.get(rep_id)
-            if rep_unit and is_unit_in_cooldown(rep_unit):
+            if rep_unit and is_unit_in_cooldown(rep_unit, now_utc=now):
                 continue
 
-            # 系列基础复合分
-            rating = c.get("rating", 0)
-            is_fav = bool(c.get("is_favorite"))
-            dwell = c.get("total_dwell_seconds", 0.0)
-            views = c.get("view_count", 0)
-
-            explicit = (rating * 10.0) + (30.0 if is_fav else 0.0)
-            implicit = (8.0 * (1.0 if views > 0 else 0.0)) + (6.0 * (1.0 if dwell > 0 else 0.0))
-            col_comp = explicit + implicit
-
-            # 系列标签亲和度
+            # Unified single-source composite + resonance scoring (identical math to unit scoring)
+            comp_breakdown = evaluate_composite_components(
+                unit_id=rep_id,
+                rating=float(c.get("rating") or 0.0),
+                is_favorite=bool(c.get("is_favorite")),
+                view_count=int(c.get("view_count") or 0),
+                total_dwell_seconds=float(c.get("total_dwell_seconds") or 0.0),
+                duration_seconds=c.get("duration_seconds"),
+                last_viewed_at=rep_unit.last_viewed_at if rep_unit else None,
+                rating_events=rating_events_map.get(rep_id),
+                in_cooldown=False,
+                now_utc=now,
+            )
             card_tags = c.get("tags") or []
             card_tag_ids = {t["id"] for t in card_tags if "id" in t}
-            tag_aff_sum = sum(affinity_profile.get(tid, 0.0) for tid in card_tag_ids)
-
-            # 新系列发现增益 (从未点开过的作品)
-            discovery_bonus = 25.0 if views == 0 and tag_aff_sum > 0 else 0.0
-
-            series_resonance = (col_comp * 0.4) + (tag_aff_sum * 0.6) + discovery_bonus
+            series_resonance = TagAffinityProfile.calculate_resonance_from_metrics(
+                composite_score=comp_breakdown["composite_score"],
+                view_count=int(c.get("view_count") or 0),
+                tag_ids=card_tag_ids,
+                affinity_profile=affinity_profile,
+                in_cooldown=False,
+            )
             jitter = random.uniform(0.0, 0.5)
-            c["resonance_score"] = round(series_resonance, 2)
+            c["composite_score"] = comp_breakdown["composite_score"]
+            c["resonance_score"] = series_resonance
             scored_cards.append((series_resonance + jitter, c))
 
         scored_cards.sort(key=lambda x: x[0], reverse=True)

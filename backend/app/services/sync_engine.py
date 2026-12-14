@@ -86,16 +86,16 @@ def check_mount_status(auto_mount_if_needed: bool = True) -> Dict[str, Any]:
         if str_cp in seen_paths:
             continue
         seen_paths.add(str_cp)
-        if cp.exists():
-            try:
+        try:
+            if cp.exists():
                 entries = [p.name for p in cp.iterdir()][:15]
                 if entries:
                     is_mounted = True
                     details["entries"] = entries
                     details["active_mount"] = str_cp
                     break
-            except Exception as e:
-                details["error"] = str(e)
+        except OSError as e:
+            details["error"] = str(e)
 
     if not is_mounted and auto_mount_if_needed:
         if attempt_auto_mount():
@@ -109,13 +109,13 @@ def check_mount_status(auto_mount_if_needed: bool = True) -> Dict[str, Any]:
     valid_roots = []
     for r in DEFAULT_SEARCH_ROOTS:
         rp = Path(r)
-        if rp.exists() and rp.is_dir():
-            try:
+        try:
+            if rp.exists() and rp.is_dir():
                 # Only consider non-empty directories as valid roots
                 if any(rp.iterdir()):
                     valid_roots.append(str(rp))
-            except Exception:
-                pass
+        except OSError:
+            pass
             
     return {
         "is_mounted": is_mounted,

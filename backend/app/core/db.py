@@ -1,7 +1,7 @@
-from typing import Generator
+from typing import Generator, Optional
 from sqlalchemy import event
 from sqlmodel import SQLModel, create_engine, Session
-from app.core.config import DATABASE_URL
+from app.core.config import DATABASE_URL, ensure_data_dirs
 
 engine = create_engine(
     DATABASE_URL,
@@ -20,13 +20,13 @@ def set_sqlite_pragma(dbapi_connection, connection_record):
     cursor.execute("PRAGMA foreign_keys=ON")
     cursor.close()
 
-from typing import Generator, Optional
 
 def init_db(preset: Optional[str] = None):
     from sqlalchemy import text
     from sqlmodel import select
     from app.models.entities import TagClass
 
+    ensure_data_dirs()
     SQLModel.metadata.create_all(engine)
 
     # 1. SQLite 动态安全列自愈迁移 (保证现有 assetunit 表拥有新列)
