@@ -70,6 +70,8 @@ import PipelineBuilderModal from './PipelineBuilderModal.vue'
 import TaxonomyWorkspaceView from './TaxonomyWorkspaceView.vue'
 import OrganizeWorkspaceView from './OrganizeWorkspaceView.vue'
 import LensTreeNode from './LensTreeNode.vue'
+import WorkplaceInspectorDrawer from './WorkplaceInspectorDrawer.vue'
+import WorkplaceBatchModals from './WorkplaceBatchModals.vue'
 
 const mediaStore = useMediaStore()
 const playerStore = usePlayerStore()
@@ -1715,606 +1717,67 @@ const handleJumpFromTaxonomyToMissing = async (facetCode) => {
       </main>
 
       <!-- Right Inspector Details Drawer -->
-      <!-- Right Inspector Details Drawer (极简无噪点，现代设计系统) -->
-      <aside
+      <WorkplaceInspectorDrawer
         v-if="selectedItem"
-        class="md:col-span-3 border rounded-2xl p-4 flex flex-col gap-4 transition-all duration-200 overflow-y-auto max-h-[calc(100vh-100px)]"
-        style="background-color: var(--bg-surface); border-color: var(--border-color);"
-      >
-        <!-- 1. Header (导航与关闭) -->
-        <div class="flex items-center justify-between pb-3 border-b border-white/5 text-xs select-none">
-          <div class="flex items-center gap-1 text-gray-400">
-            <button
-              @click="handlePrevItem"
-              class="p-1.5 rounded-lg hover:bg-white/10 hover:text-white transition-colors cursor-pointer"
-              :title="t('workplace.prevItem')"
-            >
-              <ChevronLeft class="w-4 h-4" />
-            </button>
-            <button
-              @click="handleNextItem"
-              class="p-1.5 rounded-lg hover:bg-white/10 hover:text-white transition-colors cursor-pointer"
-              :title="t('workplace.nextItem')"
-            >
-              <ChevronRight class="w-4 h-4" />
-            </button>
-          </div>
-
-          <div class="flex items-center gap-2">
-            <button
-              v-if="mediaStore.selectedMissingFacet || totalUntaggedCount > 0"
-              @click="handleNextUntaggedItem"
-              class="flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] text-amber-300/90 hover:text-amber-200 hover:bg-amber-500/10 transition-colors cursor-pointer"
-              :title="t('workplace.nextUntaggedTitle')"
-            >
-              <ArrowRight class="w-3 h-3 text-amber-400" />
-              <span>{{ t('workplace.untaggedBtn') }}</span>
-            </button>
-            <button
-              @click="selectedItem = null"
-              class="p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
-              :title="t('workplace.closeInspector')"
-            >
-              <X class="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-
-        <!-- 2. Media Preview Thumbnail with Play Trigger -->
-        <div
-          @click="handleDoubleClick(selectedItem)"
-          class="group relative w-full aspect-video rounded-xl bg-black/50 border border-white/10 overflow-hidden cursor-pointer flex items-center justify-center shadow-sm select-none"
-        >
-          <!-- Fallback icon behind image -->
-          <component
-            :is="isAudioUnit(selectedItem) ? Music : (selectedItem.unit_type === 'image' ? ImageIcon : Video)"
-            class="w-10 h-10 text-white/10 absolute z-0"
-          />
-          <img
-            v-if="selectedItem.cover_path || selectedItem.unit_type === 'video' || selectedItem.unit_type === 'image' || selectedItem.dynamic_attributes?.image_count > 0"
-            :src="apiUrl(`/stream/thumbnail/${selectedItem.id}`)"
-            class="relative z-10 w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-            @error="(e) => e.target.style.display = 'none'"
-          />
-          <div class="absolute inset-0 z-20 bg-black/25 group-hover:bg-black/10 transition-colors flex items-center justify-center">
-            <div class="w-10 h-10 rounded-full bg-black/60 backdrop-blur-md border border-white/20 flex items-center justify-center text-white group-hover:scale-110 group-hover:bg-purple-600 transition-all shadow-lg">
-              <Play class="w-4 h-4 fill-current ml-0.5" />
-            </div>
-          </div>
-        </div>
-
-        <!-- 3. Title & Concise Metadata Line -->
-        <div>
-          <h3 class="text-sm font-semibold text-white break-words leading-snug">
-            {{ tData(selectedItem.title) }}
-          </h3>
-          <div class="flex items-center gap-2 text-[11px] text-gray-400 mt-1 font-mono whitespace-nowrap">
-            <span class="capitalize">{{ selectedItem.unit_type === 'bundle' ? t('workplace.typeBundle') : tData(selectedItem.unit_type) }}</span>
-            <span>·</span>
-            <span>{{ t('workplace.filesCount', { count: selectedItem.files?.length || 1 }) }}</span>
-            <span v-if="selectedItem.files?.[0]?.file_size">· {{ formatBytes(selectedItem.files[0].file_size) }}</span>
-          </div>
-        </div>
-
-        <!-- 4. Action Bar (1 Primary Button + Compact Icon Cluster) -->
-        <div class="flex items-center gap-2 select-none">
-          <button
-            @click="handleDoubleClick(selectedItem)"
-            class="flex-1 flex items-center justify-center gap-1.5 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white text-xs py-2 px-3 rounded-xl shadow-sm transition-all font-medium active:scale-95 cursor-pointer"
-          >
-            <Play class="w-3.5 h-3.5 fill-current" />
-            <span>{{ t('workplace.playMain') }}</span>
-          </button>
-          <button
-            @click="playerStore.addToBgQueue(selectedItem)"
-            class="p-2 rounded-xl bg-white/5 hover:bg-white/10 text-gray-300 hover:text-white border border-white/10 transition-colors cursor-pointer"
-            :title="t('workplace.addToQueue')"
-          >
-            <ListPlus class="w-4 h-4" />
-          </button>
-          <button
-            @click="revealInExplorer({ unit_id: selectedItem.id })"
-            class="p-2 rounded-xl bg-white/5 hover:bg-white/10 text-gray-300 hover:text-white border border-white/10 transition-colors cursor-pointer"
-            :title="t('workplace.revealInExplorer')"
-          >
-            <FolderOpen class="w-4 h-4" />
-          </button>
-          <button
-            @click="openWithDefaultApp({ unit_id: selectedItem.id })"
-            class="p-2 rounded-xl bg-white/5 hover:bg-white/10 text-gray-300 hover:text-white border border-white/10 transition-colors cursor-pointer"
-            :title="t('workplace.openDefaultApp')"
-          >
-            <ExternalLink class="w-4 h-4" />
-          </button>
-          <button
-            v-if="mediaStore.selectedSupersetId"
-            @click="handleRemoveFromCurrentSuperset(selectedItem, $event)"
-            class="p-2 rounded-xl bg-white/5 hover:bg-red-500/20 text-gray-400 hover:text-red-300 border border-white/10 transition-colors cursor-pointer"
-            :title="t('workplace.removeFromSuperset')"
-          >
-            <MinusCircle class="w-4 h-4" />
-          </button>
-        </div>
-
-        <!-- 5. Tags Section (极简标签胶囊流，彻底去除大号告警框与繁杂嵌套卡片) -->
-        <div class="space-y-2 pt-2 border-t border-white/5">
-          <div class="flex items-center justify-between text-xs text-gray-400 select-none">
-            <span class="font-medium text-gray-300">{{ t('workplace.tagsSectionTitle') }}</span>
-            <button
-              @click="mediaStore.openTaxonomyWorkspace(mediaStore.activeLens !== 'physical' ? mediaStore.activeLens : null)"
-              class="text-[11px] text-gray-500 hover:text-purple-300 transition-colors cursor-pointer"
-              :title="t('workplace.manageTagsTitle')"
-            >
-              {{ t('workplace.manageTags') }}
-            </button>
-          </div>
-
-          <!-- Clean Horizontal Pills Wrap (Color-coded by TagClass) -->
-          <div class="flex flex-wrap items-center gap-1.5">
-            <span
-              v-for="tItem in selectedItemTags"
-              :key="tItem.tag_id"
-              class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors select-none"
-              :class="[
-                getTagBadgeStyle(tItem.class_code),
-                tItem.is_primary_landing ? 'ring-1 ring-purple-400/50 shadow-xs' : ''
-              ]"
-              :title="`[${tFacet(tItem.class_code, tItem.class_name)}] ${tData(tItem.display_path || tItem.name)}${tItem.is_primary_landing ? t('workplace.primaryTagSuffix') : ''}`"
-            >
-              <Star v-if="tItem.is_primary_landing" class="w-2.5 h-2.5 opacity-80 fill-current" />
-              <button
-                @click="handleTogglePrimaryLanding(tItem)"
-                class="hover:opacity-80 cursor-pointer"
-                :title="tItem.is_primary_landing ? t('workplace.unsetPrimaryTitle') : t('workplace.setPrimaryTitle')"
-              >
-                {{ tData(tItem.name) }}
-              </button>
-              <button
-                @click="handleRemoveTag(tItem)"
-                class="opacity-60 hover:opacity-100 hover:text-red-300 transition-colors cursor-pointer ml-0.5"
-                :title="t('workplace.removeTagTitle')"
-              >
-                <X class="w-3 h-3" />
-              </button>
-            </span>
-
-            <!-- + Add Tag Button -->
-            <button
-              v-if="!isAddingTag"
-              @click="openAddTagInput"
-              class="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs text-gray-400 hover:text-white bg-white/[0.03] hover:bg-white/10 border border-dashed border-white/15 hover:border-purple-400/40 transition-colors cursor-pointer"
-              :title="t('workplace.addTagBtnTitle')"
-            >
-              <Plus class="w-3 h-3" />
-              <span>{{ t('workplace.addTagBtn') }}</span>
-            </button>
-          </div>
-
-          <!-- Inline Input for Adding Tag -->
-          <div v-if="isAddingTag" class="relative mt-2 p-2 bg-black/60 border border-purple-500/40 rounded-xl space-y-2">
-            <div class="flex items-center gap-1.5">
-              <input
-                ref="tagInputRef"
-                v-model="tagSearchQuery"
-                type="text"
-                :placeholder="t('workplace.searchNewTagPlaceholder')"
-                class="w-full bg-white/5 border border-white/10 rounded-lg px-2.5 py-1 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-purple-500"
-                @keyup.enter="handleCreateAndAssignTag"
-              />
-              <button
-                @click="isAddingTag = false"
-                class="text-gray-400 hover:text-white p-1 cursor-pointer"
-              >
-                <X class="w-3.5 h-3.5" />
-              </button>
-            </div>
-
-            <div v-if="availableTagSuggestions.length > 0" class="max-h-32 overflow-y-auto space-y-1">
-              <button
-                v-for="sug in availableTagSuggestions"
-                :key="sug.id"
-                @click="handleAssignTag(sug)"
-                class="w-full flex items-center justify-between px-2 py-1 rounded-md bg-white/5 hover:bg-purple-600/25 text-left text-xs text-gray-200 transition-colors cursor-pointer"
-              >
-                <span class="truncate">{{ tData(sug.display_path || sug.name) }}</span>
-                <span class="text-[10px] text-gray-500 shrink-0 ml-1">{{ tFacet(sug.class_code, sug.class_name) }}</span>
-              </button>
-            </div>
-            <div v-if="tagSearchQuery.trim() && !allTagsFlat.some(t => t.name.toLowerCase() === tagSearchQuery.trim().toLowerCase() || tData(t.name).toLowerCase() === tagSearchQuery.trim().toLowerCase())">
-              <button
-                @click="handleCreateAndAssignTag"
-                class="w-full text-center py-1 text-xs text-purple-300 bg-purple-500/10 hover:bg-purple-500/20 rounded-lg transition-colors cursor-pointer"
-              >
-                {{ t('workplace.createNewTagBtn', { name: tagSearchQuery.trim() }) }}
-              </button>
-            </div>
-          </div>
-
-          <!-- Subtle Quick Suggestions (轻量秒标，仅展示极高置信度候选) -->
-          <div v-if="unitSuggestions?.suggestions?.length > 0" class="flex flex-wrap items-center gap-1 pt-1 text-[11px]">
-            <span class="text-[10px] text-gray-500">{{ t('workplace.suggestedPrefix') }}</span>
-            <button
-              v-for="sug in unitSuggestions.suggestions.slice(0, 4)"
-              :key="sug.tag_id"
-              @click="handleQuickAssignSuggestion(sug)"
-              class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-purple-500/10 hover:bg-purple-500/25 text-purple-300 border border-purple-500/20 text-[10px] transition-colors cursor-pointer"
-              :title="tData(sug.reason)"
-            >
-              <span>+ {{ tData(sug.tag_name) }}</span>
-            </button>
-          </div>
-        </div>
-
-        <!-- 6. Rating & Favorites (简洁星级交互) -->
-        <div class="flex items-center justify-between pt-2 border-t border-white/5 text-xs select-none">
-          <span class="font-medium text-gray-300">{{ t('workplace.ratingLabel') }}</span>
-          <div class="flex items-center gap-1.5">
-            <div class="flex items-center gap-0.5">
-              <button
-                v-for="s in 5"
-                :key="s"
-                @click="handleWorkplaceAppendRate(s)"
-                class="p-0.5 hover:scale-110 transition-transform cursor-pointer"
-                :title="t('workplace.rateStarTitle', { s })"
-              >
-                <Star
-                  :class="[
-                    'w-3.5 h-3.5 transition-colors',
-                    s <= Math.round(selectedItem.rating || 0)
-                      ? 'text-amber-400 fill-amber-400'
-                      : 'text-gray-600 hover:text-amber-400/50'
-                  ]"
-                />
-              </button>
-            </div>
-            <span class="font-mono text-gray-400 text-[11px]">
-              {{ Number(selectedItem.rating || 0).toFixed(1) }}
-            </span>
-          </div>
-        </div>
-
-        <!-- 7. Attached Files (仅多文件复合包时展开展示，单文件直接在元数据呈现不冗余) -->
-        <div v-if="selectedItem.files && selectedItem.files.length > 1" class="space-y-1.5 pt-2 border-t border-white/5">
-          <div class="text-xs font-medium text-gray-300 select-none">
-            {{ t('workplace.attachedFilesCount', { count: selectedItem.files.length }) }}
-          </div>
-          <div class="space-y-1 max-h-36 overflow-y-auto pr-1">
-            <div
-              v-for="f in selectedItem.files"
-              :key="f.id"
-              class="flex items-center justify-between px-2 py-1 rounded-lg bg-white/5 text-[11px] text-gray-300"
-            >
-              <span class="truncate font-mono text-[10px] min-w-0 flex-1 mr-2" :title="f.file_name">{{ f.file_name }}</span>
-              <div class="flex items-center gap-1.5 shrink-0">
-                <span class="text-[9px] text-gray-500 font-mono">{{ formatBytes(f.file_size) }}</span>
-                <button
-                  @click="revealInExplorer({ file_id: f.id })"
-                  class="text-blue-400 hover:underline text-[10px] cursor-pointer"
-                >
-                  {{ t('workplace.revealBtn') }}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- 8. Supersets Quick Link (如有虚拟超集) -->
-        <div v-if="mediaStore.supersets.length > 0" class="pt-2 border-t border-white/5 space-y-1.5 select-none">
-          <div class="text-xs font-medium text-gray-300">{{ t('workplace.addToSupersetSection') }}</div>
-          <div class="flex flex-wrap gap-1">
-            <button
-              v-for="sup in mediaStore.supersets"
-              :key="sup.id"
-              @click="handleAddToSuperset(sup.id)"
-              class="text-[10px] bg-pink-500/10 hover:bg-pink-500/20 text-pink-300 border border-pink-500/25 px-2 py-0.5 rounded-full transition-colors flex items-center gap-1 cursor-pointer"
-            >
-              <Plus class="w-2.5 h-2.5" />
-              <span>{{ tData(sup.name) }}</span>
-            </button>
-          </div>
-        </div>
-
-        <!-- 9. Collapsible Developer / Advanced Algorithm Metrics (默认折叠收起，绝不打扰普通用户) -->
-        <div v-if="itemAlgorithmStats" class="pt-2 border-t border-white/5 select-none">
-          <button
-            @click="showAlgoDetails = !showAlgoDetails"
-            class="w-full flex items-center justify-between text-[10px] text-gray-500 hover:text-gray-300 transition-colors py-1 cursor-pointer"
-          >
-            <span>{{ t('workplace.algoMetricsBtn', { score: Number(selectedItem.composite_score || itemAlgorithmStats.composite_score || 0).toFixed(1) }) }}</span>
-            <ChevronDown :class="['w-3 h-3 transition-transform', showAlgoDetails ? 'rotate-180' : '']" />
-          </button>
-          
-          <div v-if="showAlgoDetails" class="mt-2 p-2.5 rounded-xl bg-black/40 border border-white/5 text-[10px] space-y-1.5 font-mono text-gray-400">
-            <div class="flex justify-between">
-              <span>{{ t('workplace.explicitScore') }}</span>
-              <span class="text-purple-300">+{{ itemAlgorithmStats.explicit.total }} {{ t('workplace.ptsUnit') }}</span>
-            </div>
-            <div class="flex justify-between">
-              <span>{{ t('workplace.implicitScore') }}</span>
-              <span class="text-blue-300">+{{ itemAlgorithmStats.implicit.total }} {{ t('workplace.ptsUnit') }} ({{ Math.round(itemAlgorithmStats.implicit.dwell_seconds) }}s)</span>
-            </div>
-            <div class="flex justify-between text-gray-500 pt-1 border-t border-white/5">
-              <span>{{ t('workplace.statusLabel') }}</span>
-              <span>{{ itemAlgorithmStats.is_in_cooldown ? t('workplace.statusCooldown') : (itemAlgorithmStats.is_fatigued ? t('workplace.statusFatigued') : t('workplace.statusActive')) }}</span>
-            </div>
-          </div>
-        </div>
-      </aside>
+        :selectedItem="selectedItem"
+        :selectedItemTags="selectedItemTags"
+        :allTagsFlat="allTagsFlat"
+        :availableTagSuggestions="availableTagSuggestions"
+        :unitSuggestions="unitSuggestions"
+        :itemAlgorithmStats="itemAlgorithmStats"
+        :supersets="mediaStore.supersets"
+        :selectedSupersetId="mediaStore.selectedSupersetId"
+        :selectedMissingFacet="mediaStore.selectedMissingFacet"
+        :totalUntaggedCount="totalUntaggedCount"
+        v-model:isAddingTag="isAddingTag"
+        v-model:tagSearchQuery="tagSearchQuery"
+        v-model:showAlgoDetails="showAlgoDetails"
+        :isAudioUnit="isAudioUnit"
+        :getTagBadgeStyle="getTagBadgeStyle"
+        :formatBytes="formatBytes"
+        @prev-item="handlePrevItem"
+        @next-item="handleNextItem"
+        @next-untagged="handleNextUntaggedItem"
+        @close="selectedItem = null"
+        @play-item="handleDoubleClick"
+        @add-to-queue="(item) => playerStore.addToBgQueue(item)"
+        @remove-from-superset="handleRemoveFromCurrentSuperset"
+        @open-taxonomy="mediaStore.openTaxonomyWorkspace(mediaStore.activeLens !== 'physical' ? mediaStore.activeLens : null)"
+        @toggle-primary-landing="handleTogglePrimaryLanding"
+        @remove-tag="handleRemoveTag"
+        @open-add-tag="openAddTagInput"
+        @create-and-assign-tag="handleCreateAndAssignTag"
+        @assign-tag="handleAssignTag"
+        @quick-assign-suggestion="handleQuickAssignSuggestion"
+        @append-rate="handleWorkplaceAppendRate"
+        @add-to-superset="handleAddToSuperset"
+      />
     </div>
 
-    <!-- Bottom Floating Batch Dock in Workplace -->
-    <Transition
-      enter-active-class="transition duration-200 ease-out"
-      enter-from-class="transform translate-y-8 opacity-0"
-      enter-to-class="transform translate-y-0 opacity-100"
-      leave-active-class="transition duration-150 ease-in"
-      leave-from-class="transform translate-y-0 opacity-100"
-      leave-to-class="transform translate-y-8 opacity-0"
-    >
-      <div
-        v-if="isBatchMode && selectedIds.size > 0"
-        class="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 bg-gray-950/90 backdrop-blur-xl border border-purple-500/40 rounded-2xl px-5 py-3 shadow-2xl flex items-center gap-3 sm:gap-4 max-w-[95vw] overflow-x-auto text-xs"
-      >
-        <!-- Selection Count & Select All -->
-        <div class="flex items-center gap-2 pr-3 border-r border-white/10 shrink-0">
-          <span class="font-semibold text-white">{{ t('batch.selectedCount', { count: selectedIds.size }) }}</span>
-          <button
-            @click="toggleSelectAll"
-            class="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/15 text-gray-200 hover:text-white transition-colors text-[11px]"
-          >
-            {{ isAllSelected ? t('batch.deselectAll') : t('batch.selectAll') }}
-          </button>
-        </div>
-
-        <!-- Batch Actions -->
-        <div class="flex items-center gap-2 shrink-0">
-          <!-- Add to Superset -->
-          <button
-            @click="openBatchSupersetModal"
-            class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-pink-600 hover:bg-pink-500 text-white font-medium shadow-md shadow-pink-600/30 transition-all active:scale-95"
-            :title="t('batch.addToSuperset')"
-          >
-            <BookmarkPlus class="w-3.5 h-3.5" />
-            <span>{{ t('batch.addToSuperset') }}</span>
-          </button>
-
-          <!-- Add to Background Queue -->
-          <button
-            @click="handleBatchAddToQueue"
-            class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-medium shadow-md shadow-purple-600/30 transition-all active:scale-95"
-            :title="t('batch.addToQueue')"
-          >
-            <ListPlus class="w-3.5 h-3.5" />
-            <span>{{ t('batch.addToQueue') }}</span>
-          </button>
-
-          <!-- Batch Tagging Button -->
-          <button
-            @click="openBatchTagModal"
-            class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-medium shadow-md shadow-purple-600/30 transition-all active:scale-95"
-            :title="t('batch.batchTag')"
-          >
-            <Tag class="w-3.5 h-3.5" />
-            <span>{{ t('batch.batchTag') }}</span>
-          </button>
-
-          <!-- Batch Continuous Slideshow -->
-          <button
-            @click="handleBatchPlaySlideshow"
-            class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-medium shadow-md shadow-indigo-600/30 transition-all active:scale-95"
-            :title="t('batch.playSelected')"
-          >
-            <Play class="w-3.5 h-3.5 fill-current" />
-            <span>{{ t('batch.playSelected') }}</span>
-          </button>
-
-          <!-- Exit / Cancel -->
-          <button
-            @click="selectedIds = new Set(); isBatchMode = false"
-            class="p-1.5 rounded-xl hover:bg-white/10 text-gray-400 hover:text-white transition-colors ml-1"
-            :title="t('batch.cancelSelection')"
-          >
-            <X class="w-4 h-4" />
-          </button>
-        </div>
-      </div>
-    </Transition>
-
-    <!-- Batch Add to Superset Dialog Modal in Workplace -->
-    <Transition
-      enter-active-class="transition duration-150 ease-out"
-      enter-from-class="opacity-0 scale-95"
-      enter-to-class="opacity-100 scale-100"
-      leave-active-class="transition duration-100 ease-in"
-      leave-from-class="opacity-100 scale-100"
-      leave-to-class="opacity-0 scale-95"
-    >
-      <div
-        v-if="showBatchSupersetModal"
-        class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-md"
-        @click.self="showBatchSupersetModal = false"
-      >
-        <div
-          class="w-full max-w-md bg-gray-900 border border-pink-500/30 rounded-2xl p-5 shadow-2xl text-left"
-          style="background-color: var(--bg-surface-elevated);"
-        >
-          <div class="flex items-center justify-between border-b border-white/10 pb-3 mb-4">
-            <h3 class="text-sm font-semibold text-white flex items-center gap-2">
-              <BookmarkPlus class="w-4 h-4 text-pink-400" />
-              <span>{{ t('batch.batchSupersetTitle', { count: selectedIds.size }) }}</span>
-            </h3>
-            <button
-              @click="showBatchSupersetModal = false"
-              class="text-gray-400 hover:text-white p-1 rounded-lg"
-            >
-              <X class="w-4 h-4" />
-            </button>
-          </div>
-
-          <!-- Existing Supersets List -->
-          <div class="mb-4">
-            <label class="text-[11px] font-semibold text-gray-400 uppercase tracking-wider block mb-2">
-              {{ t('batch.selectExistingSuperset') }}
-            </label>
-            <div v-if="mediaStore.supersets.length > 0" class="max-h-48 overflow-y-auto space-y-1.5 pr-1">
-              <button
-                v-for="sup in mediaStore.supersets"
-                :key="sup.id"
-                @click="handleBatchAddToSuperset(sup)"
-                class="w-full flex items-center justify-between p-2.5 rounded-xl bg-white/5 hover:bg-pink-600/20 hover:border-pink-500/30 border border-transparent text-gray-200 hover:text-pink-200 transition-all text-xs font-medium"
-              >
-                <span>{{ tData(sup.name) }}</span>
-                <span class="text-[11px] text-gray-500 font-mono">{{ sup.unit_count }}</span>
-              </button>
-            </div>
-            <div v-else class="text-xs text-gray-400 py-2">
-              {{ t('batch.noSupersetYet') }}
-            </div>
-          </div>
-
-          <!-- Create New Superset and Batch Add -->
-          <div class="pt-3 border-t border-white/10">
-            <label class="text-[11px] font-semibold text-gray-400 uppercase tracking-wider block mb-2">
-              {{ t('batch.createAndAddSuperset') }}
-            </label>
-            <div class="flex items-center gap-2">
-              <input
-                v-model="batchNewSupersetName"
-                type="text"
-                :placeholder="t('batch.newSupersetPlaceholder')"
-                class="flex-grow bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-pink-500"
-                @keyup.enter="handleBatchCreateAndAddSuperset"
-              />
-              <button
-                @click="handleBatchCreateAndAddSuperset"
-                class="bg-pink-600 hover:bg-pink-500 text-white text-xs font-medium px-4 py-2 rounded-xl transition-all shrink-0"
-              >
-                {{ t('batch.createAndSaveBtn') }}
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-    </Transition>
-
-    <!-- Batch Tagging Modal in Workplace -->
-    <Transition
-      enter-active-class="transition duration-150 ease-out"
-      enter-from-class="opacity-0 scale-95"
-      enter-to-class="opacity-100 scale-100"
-      leave-active-class="transition duration-100 ease-in"
-      leave-from-class="opacity-100 scale-100"
-      leave-to-class="opacity-0 scale-95"
-    >
-      <div
-        v-if="showBatchTagModal"
-        class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-md"
-        @click.self="showBatchTagModal = false"
-      >
-        <div
-          class="w-full max-w-md bg-gray-900 border border-purple-500/30 rounded-2xl p-5 shadow-2xl text-left"
-          style="background-color: var(--bg-surface-elevated);"
-        >
-          <div class="flex items-center justify-between border-b border-white/10 pb-3 mb-4">
-            <h3 class="text-sm font-semibold text-white flex items-center gap-2">
-              <Tag class="w-4 h-4 text-purple-400" />
-              <span>{{ t('batch.batchTagModalTitle', { count: selectedIds.size }) }}</span>
-            </h3>
-            <button
-              @click="showBatchTagModal = false"
-              class="text-gray-400 hover:text-white p-1 rounded-lg"
-            >
-              <X class="w-4 h-4" />
-            </button>
-          </div>
-
-          <!-- Category Selector Tabs -->
-          <div class="mb-3">
-            <label class="text-[11px] font-semibold text-gray-400 uppercase tracking-wider block mb-1.5">
-              {{ t('batch.step1SelectCategory') }}
-            </label>
-            <div class="grid grid-cols-4 gap-1 p-1 bg-black/30 rounded-xl border border-white/5 text-xs">
-              <button
-                v-for="cat in batchCategoryTabs"
-                :key="cat.code"
-                @click="batchTagCategory = cat.code; batchSelectedTagId = null"
-                :class="[
-                  'py-1 px-1.5 rounded-lg text-center font-medium truncate transition-colors cursor-pointer',
-                  batchTagCategory === cat.code
-                    ? 'bg-purple-600 text-white shadow-sm'
-                    : 'text-gray-400 hover:text-white hover:bg-white/5'
-                ]"
-                :title="cat.label"
-              >
-                {{ cat.label }}
-              </button>
-            </div>
-          </div>
-
-          <!-- Tag Search & Selection List -->
-          <div class="mb-4">
-            <label class="text-[11px] font-semibold text-gray-400 uppercase tracking-wider block mb-1.5">
-              {{ t('batch.step2SelectTag') }}
-            </label>
-            <input
-              v-model="batchTagSearchQuery"
-              type="text"
-              :placeholder="t('batch.searchTagPlaceholder')"
-              class="w-full bg-white/5 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-purple-500/50 mb-2"
-            />
-            <div class="max-h-48 overflow-y-auto space-y-1 pr-1">
-              <button
-                v-for="tItem in batchFilteredTags"
-                :key="tItem.id"
-                @click="batchSelectedTagId = tItem.id"
-                :class="[
-                  'w-full flex items-center justify-between p-2 rounded-xl text-xs transition-all text-left border',
-                  batchSelectedTagId === tItem.id
-                    ? 'bg-purple-600/30 text-purple-200 border-purple-500/50 font-semibold'
-                    : 'bg-white/5 border-white/5 text-gray-300 hover:bg-white/10 hover:text-white'
-                ]"
-              >
-                <span class="truncate">{{ tData(tItem.display_path || tItem.name) }}</span>
-                <span class="text-[10px] text-gray-400 font-mono">{{ tFacet(tItem.class_code, tItem.class_name) }}</span>
-              </button>
-              <div v-if="batchFilteredTags.length === 0" class="text-xs text-gray-500 text-center py-4">
-                {{ t('batch.noMatchingTag') }}
-              </div>
-            </div>
-          </div>
-
-          <!-- Primary Landing Checkbox -->
-          <div class="flex items-center gap-2 mb-4 p-2.5 rounded-xl bg-black/30 border border-white/5">
-            <input
-              id="batchPrimaryLanding"
-              v-model="batchIsPrimaryLanding"
-              type="checkbox"
-              class="rounded bg-white/10 border-white/20 text-purple-600 focus:ring-purple-500"
-            />
-            <label for="batchPrimaryLanding" class="text-xs text-gray-300 cursor-pointer select-none">
-              {{ t('batch.setPrimaryCheckbox') }}
-            </label>
-          </div>
-
-          <!-- Confirm Action -->
-          <div class="flex items-center justify-end gap-2">
-            <button
-              @click="showBatchTagModal = false"
-              class="px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-gray-300 text-xs transition-colors"
-            >
-              {{ t('common.cancel') }}
-            </button>
-            <button
-              @click="handleConfirmBatchTag"
-              :disabled="!batchSelectedTagId"
-              class="px-4 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-500 disabled:opacity-40 text-white font-medium text-xs shadow-md shadow-purple-600/30 transition-all active:scale-95"
-            >
-              {{ t('batch.confirmBatchTag') }}
-            </button>
-          </div>
-        </div>
-      </div>
-    </Transition>
+    <WorkplaceBatchModals
+      :isBatchMode="isBatchMode"
+      :selectedCount="selectedIds.size"
+      :isAllSelected="isAllSelected"
+      v-model:showBatchSupersetModal="showBatchSupersetModal"
+      v-model:showBatchTagModal="showBatchTagModal"
+      :supersets="mediaStore.supersets"
+      v-model:batchNewSupersetName="batchNewSupersetName"
+      :batchCategoryTabs="batchCategoryTabs"
+      v-model:batchTagCategory="batchTagCategory"
+      v-model:batchTagSearchQuery="batchTagSearchQuery"
+      :batchFilteredTags="batchFilteredTags"
+      v-model:batchSelectedTagId="batchSelectedTagId"
+      v-model:batchIsPrimaryLanding="batchIsPrimaryLanding"
+      @toggle-select-all="toggleSelectAll"
+      @open-batch-superset="openBatchSupersetModal"
+      @batch-add-queue="handleBatchAddToQueue"
+      @open-batch-tag="openBatchTagModal"
+      @batch-play-slideshow="handleBatchPlaySlideshow"
+      @cancel-batch="selectedIds = new Set(); isBatchMode = false"
+      @batch-add-to-superset="handleBatchAddToSuperset"
+      @batch-create-and-add-superset="handleBatchCreateAndAddSuperset"
+      @confirm-batch-tag="handleConfirmBatchTag"
+    />
 
     <!-- Pipeline Builder Modal -->
     <PipelineBuilderModal

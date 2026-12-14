@@ -27,7 +27,7 @@ const folderPath = ref('')
 const selectedRule = ref('metadata_normalization_and_dates')
 const renameTemplate = ref('{title}')
 const updateMtime = ref(true)
-const untranslatedFolder = ref(t('physOrg.defaultUntranslated'))
+const stagingSubfolder = ref(t('physOrg.defaultUntranslated'))
 const customMappingStr = ref('{\n  "Photography": ["*.png", "*.jpg"],\n  "Video Archive": ["*.mp4", "*.mkv"]\n}')
 
 const loadingPlan = ref(false)
@@ -39,7 +39,7 @@ const errorMsg = ref('')
 watch(() => mediaStore.physicalOrganizerModalOpen, (isOpen) => {
   if (isOpen) {
     folderPath.value = mediaStore.physicalOrganizerTargetFolder || ''
-    untranslatedFolder.value = t('physOrg.defaultUntranslated')
+    stagingSubfolder.value = t('physOrg.defaultUntranslated')
     planResult.value = null
     executionResult.value = null
     errorMsg.value = ''
@@ -67,7 +67,7 @@ const handleGeneratePlan = async () => {
     options.rename_template = renameTemplate.value.trim() || '{title}'
     options.update_mtime_to_release = updateMtime.value
   } else if (selectedRule.value === 'workflow_subfolder_isolation') {
-    options.untranslated_subfolder_name = untranslatedFolder.value.trim() || t('physOrg.defaultUntranslated')
+    options.subfolder_name = stagingSubfolder.value.trim() || t('physOrg.defaultUntranslated')
   } else if (selectedRule.value === 'custom_topology') {
     try {
       options.topology_mapping = JSON.parse(customMappingStr.value)
@@ -270,7 +270,7 @@ const getActionTypeName = (actionType) => {
             <div v-else-if="selectedRule === 'workflow_subfolder_isolation'" class="flex items-center gap-2">
               <span class="text-[11px] text-gray-400 shrink-0">{{ t('physOrg.targetSubdirLabel') }}</span>
               <input
-                v-model="untranslatedFolder"
+                v-model="stagingSubfolder"
                 type="text"
                 class="flex-1 bg-black/30 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white font-mono focus:outline-none focus:border-purple-500/50"
                 :placeholder="t('physOrg.defaultUntranslated')"

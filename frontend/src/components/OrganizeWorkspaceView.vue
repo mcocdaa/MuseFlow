@@ -211,8 +211,8 @@ const applyPipelineChanges = async () => {
 
 // ==================== 2. Physical Folder Triage State ====================
 const folderPath = ref(mediaStore.organizeTargetFolder || '')
-const selectedRule = ref('normalize_names')
-const untrackSubfolder = ref(t('physOrg.defaultUntrackFolder'))
+const selectedRule = ref('metadata_normalization_and_dates')
+const stagingSubfolder = ref(t('physOrg.defaultUntrackFolder'))
 const customMappingJson = ref('{\n  "精选归档": ["*精选*", "*特辑*"]\n}')
 const inspecting = ref(false)
 const planning = ref(false)
@@ -224,17 +224,17 @@ const physicalError = ref('')
 
 const rules = computed(() => [
   {
-    id: 'normalize_names',
+    id: 'metadata_normalization_and_dates',
     title: t('physOrg.ruleNormalizeTitle'),
     desc: t('physOrg.ruleNormalizeDesc'),
   },
   {
-    id: 'isolate_untranslated',
+    id: 'workflow_subfolder_isolation',
     title: t('physOrg.ruleIsolateTitle'),
     desc: t('physOrg.ruleIsolateDesc'),
   },
   {
-    id: 'custom_mapping',
+    id: 'custom_topology',
     title: t('physOrg.ruleMappingTitle'),
     desc: t('physOrg.ruleMappingDesc'),
   }
@@ -265,11 +265,11 @@ const handlePreviewTriage = async () => {
 
   try {
     const options = {}
-    if (selectedRule.value === 'isolate_untranslated') {
-      options.untranslated_subfolder = untrackSubfolder.value.trim() || t('physOrg.defaultUntrackFolder')
-    } else if (selectedRule.value === 'custom_mapping') {
+    if (selectedRule.value === 'workflow_subfolder_isolation') {
+      options.subfolder_name = stagingSubfolder.value.trim() || t('physOrg.defaultUntrackFolder')
+    } else if (selectedRule.value === 'custom_topology') {
       try {
-        options.category_mapping = JSON.parse(customMappingJson.value)
+        options.topology_mapping = JSON.parse(customMappingJson.value)
       } catch {
         physicalError.value = t('physOrg.errInvalidJson')
         planning.value = false
@@ -852,7 +852,7 @@ onMounted(async () => {
 
         <!-- Rule-Specific Options -->
         <div
-          v-if="selectedRule === 'isolate_untranslated'"
+          v-if="selectedRule === 'workflow_subfolder_isolation'"
           class="p-3.5 rounded-lg border flex flex-col gap-2"
           style="background-color: var(--bg-app); border-color: var(--border-color);"
         >
@@ -860,7 +860,7 @@ onMounted(async () => {
             {{ t('physOrg.untrackSubfolderLabel') }}
           </label>
           <input
-            v-model="untrackSubfolder"
+            v-model="stagingSubfolder"
             type="text"
             class="px-3 py-1.5 rounded-md text-xs border focus:outline-none"
             style="background-color: var(--bg-surface); border-color: var(--border-color); color: var(--text-primary);"
@@ -869,7 +869,7 @@ onMounted(async () => {
         </div>
 
         <div
-          v-if="selectedRule === 'custom_mapping'"
+          v-if="selectedRule === 'custom_topology'"
           class="p-3.5 rounded-lg border flex flex-col gap-2"
           style="background-color: var(--bg-app); border-color: var(--border-color);"
         >
