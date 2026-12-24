@@ -3,6 +3,7 @@ import { computed, ref, onMounted, onUnmounted } from 'vue'
 import { useMediaStore } from '../stores/mediaStore'
 import { usePlayerStore } from '../stores/playerStore'
 import { useI18nStore } from '../stores/i18nStore'
+import NativeDialog from './NativeDialog.vue'
 import {
   Play,
   Heart,
@@ -1845,22 +1846,14 @@ const handleToggleFavorite = (e, card) => {
     </Transition>
 
     <!-- Batch Add to Superset Dialog Modal -->
-    <Transition
-      enter-active-class="transition duration-150 ease-out"
-      enter-from-class="opacity-0 scale-95"
-      enter-to-class="opacity-100 scale-100"
-      leave-active-class="transition duration-100 ease-in"
-      leave-from-class="opacity-100 scale-100"
-      leave-to-class="opacity-0 scale-95"
+    <NativeDialog
+      :open="showBatchSupersetModal"
+      variant="modal"
+      @close="showBatchSupersetModal = false"
     >
-      <div
-        v-if="showBatchSupersetModal"
-        class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-md"
-        @click.self="showBatchSupersetModal = false"
-      >
         <div
-          class="w-full max-w-md bg-gray-900 border border-pink-500/30 rounded-2xl p-5 shadow-2xl text-left"
-          style="background-color: var(--bg-surface-elevated);"
+          class="w-full max-w-md border rounded-2xl p-5 shadow-2xl text-left"
+          style="background-color: var(--bg-surface-elevated); border-color: var(--border-hover); color: var(--text-primary);"
         >
           <div class="flex items-center justify-between border-b border-white/10 pb-3 mb-4">
             <h3 class="text-sm font-semibold text-white flex items-center gap-2">
@@ -1918,7 +1911,6 @@ const handleToggleFavorite = (e, card) => {
             </div>
           </div>
         </div>
-      </div>
-    </Transition>
+    </NativeDialog>
   </div>
 </template>

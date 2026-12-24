@@ -80,7 +80,7 @@ def request_ai_triage(
     proxy: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
-    调用大语言模型 (grok-4.7) 深入分析混乱文件夹拓扑：
+    调用大语言模型 (如 gpt-4o / claude-sonnet-4) 深入分析混乱文件夹拓扑：
     1. 识别并提取应独立出来的子系列/子文件夹 (如 A/a1.png, A/B/b1.png -> 将 B 提升为独立系列)
     2. 解决跨层级/同名/语义关联的复合工程包 (如 A/ep1.srt 与 A/raw/ep1.mp4 绑为单一复合单元)
     3. 支持音乐伴侣 (lrc/slc/cue) 与视频伴侣 (srt/vtt/wav)

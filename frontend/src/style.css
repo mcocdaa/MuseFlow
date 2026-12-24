@@ -4,6 +4,7 @@
   :root,
   html[data-theme="studio-dark"],
   html[data-theme="cyber-dark"] {
+    color-scheme: dark;
     --bg-app: #0a0c10;
     --bg-base: #0a0c10;
     --bg-surface: #11141b;
@@ -28,6 +29,7 @@
 
   html[data-theme="clean-light"],
   html[data-theme="studio-light"] {
+    color-scheme: light;
     --bg-app: #f8fafc;
     --bg-base: #f8fafc;
     --bg-surface: #ffffff;
@@ -88,4 +90,119 @@
 
 button {
   white-space: nowrap;
+}
+
+@layer components {
+  .mf-native-dialog {
+    margin: 0;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: var(--text-primary);
+    width: 100vw;
+    height: 100dvh;
+    max-width: 100vw;
+    max-height: 100dvh;
+    overflow: hidden;
+  }
+
+  .mf-native-dialog:not([open]) {
+    display: none;
+  }
+
+  .mf-native-dialog:modal {
+    overscroll-behavior: contain;
+  }
+
+  .mf-native-dialog--modal[open] {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+    overflow-y: auto;
+  }
+
+  .mf-native-dialog--modal::backdrop {
+    background: rgba(10, 12, 18, 0.72);
+    backdrop-filter: blur(8px);
+  }
+
+  .mf-native-dialog--drawer[open] {
+    display: flex;
+    justify-content: flex-end;
+    padding: 0;
+  }
+
+  .mf-native-dialog--drawer::backdrop {
+    background: rgba(10, 12, 18, 0.56);
+    backdrop-filter: blur(4px);
+  }
+
+  .mf-native-dialog--fullscreen[open] {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+  }
+
+  .mf-native-dialog--fullscreen::backdrop {
+    background: rgba(5, 7, 12, 0.94);
+    backdrop-filter: blur(16px);
+  }
+
+  .mf-popover-tooltip {
+    position: fixed;
+    inset: auto;
+    margin: 0;
+    padding: 6px 10px;
+    border: 1px solid var(--border-hover);
+    border-radius: 8px;
+    max-width: min(280px, calc(100vw - 16px));
+    width: max-content;
+    background: var(--bg-surface-elevated);
+    color: var(--text-primary);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.4;
+    white-space: normal;
+    overflow-wrap: break-word;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.32);
+    pointer-events: none;
+    z-index: 10000;
+  }
+
+  .mf-popover-tooltip.mf-popover-fallback {
+    display: none;
+  }
+
+  .mf-popover-tooltip.mf-popover-fallback.is-open,
+  .mf-popover-tooltip:popover-open {
+    display: block;
+  }
+
+  .mf-toast-popover {
+    position: fixed;
+    inset: auto auto 2rem 50%;
+    transform: translateX(-50%);
+    margin: 0;
+    padding: 0.5rem 1rem;
+    border-radius: 0.75rem;
+    border: 1px solid var(--border-hover);
+    background-color: var(--bg-surface-elevated);
+    color: var(--text-primary);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.32);
+    pointer-events: none;
+    user-select: none;
+  }
+
+  .mf-toast-popover:not(:popover-open):not(.is-open) {
+    display: none;
+  }
+
+  .mf-toast-popover:popover-open,
+  .mf-toast-popover.is-open {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+  }
 }

@@ -1,8 +1,23 @@
-# 🤖 AI Directory Topology Triage & Bundling Guide
+# AI Directory Topology Triage & Bundling Guide
 
-One of MuseFlow's flagship innovations is solving messy, chaotic media folder structures using **Large Language Models (e.g. Grok-4.7, Claude 3.7, GPT-4o)** rather than fragile, hardcoded regex rules.
+> Status: active | Authority: mixed (Part I user-approved; Part II ai-derived)
+
+One of MuseFlow's core capabilities is resolving chaotic media folder structures using **Large Language Models (e.g. GPT-4o, Claude Sonnet 4, Gemini 2.5 Pro)** rather than fragile, hardcoded regex rules.
 
 ---
+
+## Part I: User Design
+
+*Persistent owner intent (`Authority: user-approved`). Never silently overwrite, dilute, or drop.*
+
+1. **Deterministic Core & External AI Boundary**: Core indexing and bundling remain deterministic; LLM topology inference operates solely on directory tree metadata and never uploads raw media binaries.
+2. **User-in-the-Loop Non-Destructive Application**: AI triage always returns a structured preview plan first; applying a triage plan updates SQLite relations without moving or renaming physical files.
+
+---
+
+## Part II: AI-Derived Implementation
+
+*Replaceable implementation layer (`Authority: ai-derived`) serving Part I.*
 
 ## 1. The Real-World Dilemma
 

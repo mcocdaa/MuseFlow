@@ -32,6 +32,7 @@ import {
   Music
 } from 'lucide-vue-next'
 import { revealInExplorer, openWithDefaultApp, apiUrl } from '../api'
+import NativeDialog from './NativeDialog.vue'
 
 const playerStore = usePlayerStore()
 const mediaStore = useMediaStore()
@@ -77,11 +78,10 @@ const mediaUrl = computed(() => {
 
 const handleKeyDown = (e) => {
   if (!playerStore.fgViewerOpen) return
-  if (['INPUT', 'TEXTAREA'].includes(e.target.tagName)) return
+  if (e.isComposing || e.keyCode === 229) return
+  if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target?.tagName) || e.target?.isContentEditable) return
 
-  if (e.key === 'Escape') {
-    playerStore.closeImage()
-  } else if (e.key === ' ' || e.code === 'Space') {
+  if (e.key === ' ' || e.code === 'Space') {
     e.preventDefault()
     if (isVideo.value && fgVideoRef.value) {
       if (fgVideoRef.value.paused) fgVideoRef.value.play().catch(() => {})
@@ -203,9 +203,14 @@ const promptSaveFgSuperset = async () => {
 </script>
 
 <template>
+  <NativeDialog
+    :open="Boolean(playerStore.fgViewerOpen && currentUnit)"
+    variant="fullscreen"
+    :close-on-backdrop="false"
+    @close="playerStore.closeImage()"
+  >
   <div
-    v-if="playerStore.fgViewerOpen && currentUnit"
-    class="fixed inset-0 z-50 bg-black/95 flex items-center justify-center backdrop-blur-xl animate-fade-in select-none overflow-hidden"
+    class="relative w-full h-full bg-black/95 flex items-center justify-center backdrop-blur-xl animate-fade-in select-none overflow-hidden"
   >
     <!-- Ambient Backlight Ethereal Glow -->
     <div
@@ -532,4 +537,5 @@ const promptSaveFgSuperset = async () => {
       </div>
     </div>
   </div>
+  </NativeDialog>
 </template>

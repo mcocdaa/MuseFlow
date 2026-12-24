@@ -90,10 +90,14 @@ jobs:
               --exclude='backend/sample_media' \
               -czf /tmp/museflow-${{ github.ref_name }}.tar.gz .
           mv /tmp/museflow-${{ github.ref_name }}.tar.gz ./museflow-${{ github.ref_name }}.tar.gz
+          sha256sum ./museflow-${{ github.ref_name }}.tar.gz > ./museflow-${{ github.ref_name }}.tar.gz.sha256
 
       - name: Upload Release Asset
         uses: softprops/action-gh-release@v3
         if: startsWith(github.ref, 'refs/tags/')
         with:
-          files: museflow-${{ github.ref_name }}.tar.gz
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          files: |
+            museflow-${{ github.ref_name }}.tar.gz
+            museflow-${{ github.ref_name }}.tar.gz.sha256
           generate_release_notes: true

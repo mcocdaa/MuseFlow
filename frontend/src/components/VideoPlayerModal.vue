@@ -27,6 +27,7 @@ import {
   Snowflake
 } from 'lucide-vue-next'
 import { revealInExplorer, openWithDefaultApp, apiUrl } from '../api'
+import NativeDialog from './NativeDialog.vue'
 
 const playerStore = usePlayerStore()
 const mediaStore = useMediaStore()
@@ -82,11 +83,10 @@ const togglePlayPause = () => {
 
 const handleKeyDown = (e) => {
   if (!playerStore.videoModalOpen) return
-  if (['INPUT', 'TEXTAREA'].includes(e.target.tagName)) return
+  if (e.isComposing || e.keyCode === 229) return
+  if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target?.tagName) || e.target?.isContentEditable) return
 
-  if (e.key === 'Escape') {
-    playerStore.closeVideo()
-  } else if (e.key === ' ' || e.code === 'Space') {
+  if (e.key === ' ' || e.code === 'Space') {
     e.preventDefault()
     togglePlayPause()
   } else if (e.key === 'ArrowLeft') {
@@ -290,9 +290,14 @@ const addToCooldown = async () => {
 </script>
 
 <template>
+  <NativeDialog
+    :open="Boolean(playerStore.videoModalOpen && currentUnit)"
+    variant="fullscreen"
+    :close-on-backdrop="false"
+    @close="playerStore.closeVideo()"
+  >
   <div
-    v-if="playerStore.videoModalOpen && currentUnit"
-    class="fixed inset-0 z-50 bg-black/95 flex items-center justify-center backdrop-blur-xl animate-fade-in select-none"
+    class="relative w-full h-full bg-black/95 flex items-center justify-center backdrop-blur-xl animate-fade-in select-none"
   >
     <!-- Close & Controls button -->
     <div class="absolute top-5 right-5 z-40 flex items-center gap-2">
@@ -693,6 +698,7 @@ const addToCooldown = async () => {
       </div>
     </Transition>
   </div>
+  </NativeDialog>
 </template>
 
 <style scoped>

@@ -19,6 +19,7 @@ import {
 } from 'lucide-vue-next'
 import { planTriage, executeTriagePlan } from '../api'
 import { t, tData } from '../i18n'
+import NativeDialog from './NativeDialog.vue'
 
 const mediaStore = useMediaStore()
 const playerStore = usePlayerStore()
@@ -144,33 +145,25 @@ const getActionTypeName = (actionType) => {
 </script>
 
 <template>
-  <Transition
-    enter-active-class="transition duration-200 ease-out"
-    enter-from-class="opacity-0"
-    enter-to-class="opacity-100"
-    leave-active-class="transition duration-150 ease-in"
-    leave-from-class="opacity-100"
-    leave-to-class="opacity-0"
+  <NativeDialog
+    :open="mediaStore.physicalOrganizerModalOpen"
+    variant="modal"
+    @close="closeModal"
   >
-    <div
-      v-if="mediaStore.physicalOrganizerModalOpen"
-      class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md overflow-y-auto"
-      @click.self="closeModal"
-    >
       <div
-        class="w-full max-w-2xl rounded-2xl border border-white/10 shadow-2xl overflow-hidden flex flex-col max-h-[88vh] transition-all my-auto"
-        style="background-color: var(--bg-surface-elevated);"
+        class="w-full max-w-2xl rounded-2xl border shadow-2xl overflow-hidden flex flex-col max-h-[88vh] transition-all my-auto"
+        style="background-color: var(--bg-surface-elevated); border-color: var(--border-color); color: var(--text-primary);"
       >
         <!-- Single-Line Minimalist Header -->
-        <div class="px-5 py-3.5 border-b border-white/5 flex items-center justify-between">
+        <div class="px-5 py-3.5 border-b flex items-center justify-between" style="border-color: var(--border-color);">
           <div
             class="flex items-center gap-2.5"
             :title="t('physOrg.headerTip')"
           >
-            <div class="w-7 h-7 rounded-lg bg-amber-500/20 border border-amber-500/30 flex items-center justify-center text-amber-300">
+            <div class="w-7 h-7 rounded-lg bg-amber-500/20 border border-amber-500/30 flex items-center justify-center text-amber-400">
               <FolderCog class="w-4 h-4" />
             </div>
-            <h3 class="text-sm font-semibold text-white">{{ t('physOrg.title') }}</h3>
+            <h3 class="text-sm font-semibold" style="color: var(--text-primary);">{{ t('physOrg.title') }}</h3>
           </div>
           <button
             @click="closeModal"
@@ -383,6 +376,5 @@ const getActionTypeName = (actionType) => {
           </button>
         </div>
       </div>
-    </div>
-  </Transition>
+  </NativeDialog>
 </template>

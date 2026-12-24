@@ -1,8 +1,24 @@
 # Pluggable Recommendation Engine & Scoring Specification
 
+> Status: active | Authority: mixed (Part I user-approved; Part II ai-derived)
+
 MuseFlow separates recommendation policies behind a declarative plugin registry (`backend/app/plugins/registry.py`) and keeps all scoring equations in one single source of truth (`backend/app/services/preference_engine.py`).
 
 ---
+
+## Part I: User Design
+
+*Persistent owner intent (`Authority: user-approved`). Never silently overwrite, dilute, or drop.*
+
+1. **Single-Source Scoring**: `compute_unit_composite_score` and `get_unit_score_breakdown` share `evaluate_unit_score` so ranking order and UI breakdown inspection never drift.
+2. **Dwell Telemetry Cap**: Every single-session dwell event is capped at `min(max(0, dwell), MAX_DWELL_SECONDS)` (default `180.0` s) to prevent idle browser tabs from skewing weights.
+3. **Declarative Plugin Registry**: Recommenders register cleanly behind `BaseRecommender` and `register_recommender(...)` with zero per-algorithm special cases in core routers.
+
+---
+
+## Part II: AI-Derived Implementation
+
+*Replaceable implementation layer (`Authority: ai-derived`) serving Part I.*
 
 ## 1. Plugin Contract: `BaseRecommender`
 

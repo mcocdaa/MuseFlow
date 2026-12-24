@@ -1,9 +1,10 @@
 <script setup>
-import { computed, ref, onMounted, onUnmounted } from 'vue'
+import { computed, ref } from 'vue'
 import { usePlayerStore } from '../stores/playerStore'
 import { useMediaStore } from '../stores/mediaStore'
 import { apiUrl } from '../api'
 import { t, tData } from '../i18n'
+import NativeDialog from './NativeDialog.vue'
 import {
   ListMusic,
   Play,
@@ -102,45 +103,18 @@ const handleExitPlayback = () => {
 const close = () => {
   playerStore.closeQueueDrawer()
 }
-
-const handleKeyDown = (e) => {
-  if (!isOpen.value) return
-  if (e.key === 'Escape') {
-    close()
-  }
-}
-
-onMounted(() => window.addEventListener('keydown', handleKeyDown))
-onUnmounted(() => window.removeEventListener('keydown', handleKeyDown))
 </script>
 
 <template>
-  <!-- Global Backdrop & Slide-over Drawer -->
-  <Transition
-    enter-active-class="transition duration-200 ease-out"
-    enter-from-class="opacity-0"
-    enter-to-class="opacity-100"
-    leave-active-class="transition duration-150 ease-in"
-    leave-from-class="opacity-100"
-    leave-to-class="opacity-0"
+  <!-- Global Native Slide-over Drawer -->
+  <NativeDialog
+    :open="isOpen"
+    variant="drawer"
+    @close="close"
   >
-    <div
-      v-if="isOpen"
-      class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex justify-end"
-      @click.self="close"
-    >
-      <Transition
-        enter-active-class="transition duration-300 ease-out"
-        enter-from-class="translate-x-full"
-        enter-to-class="translate-x-0"
-        leave-active-class="transition duration-200 ease-in"
-        leave-from-class="translate-x-0"
-        leave-to-class="translate-x-full"
-      >
         <div
-          v-if="isOpen"
-          class="w-full max-w-md h-full flex flex-col shadow-2xl border-l border-white/10 select-none backdrop-blur-2xl"
-          style="background-color: var(--bg-surface-elevated);"
+          class="w-full max-w-md h-full flex flex-col shadow-2xl border-l select-none backdrop-blur-2xl"
+          style="background-color: var(--bg-surface-elevated); border-color: var(--border-color); color: var(--text-primary);"
         >
           <!-- Drawer Header -->
           <div class="px-5 py-4 border-b border-white/10 flex items-center justify-between">
@@ -437,7 +411,5 @@ onUnmounted(() => window.removeEventListener('keydown', handleKeyDown))
             </div>
           </div>
         </div>
-      </Transition>
-    </div>
-  </Transition>
+  </NativeDialog>
 </template>

@@ -1,5 +1,5 @@
 <template>
-  <div v-if="isOpen" @click.self="close" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-fade-in">
+  <NativeDialog :open="isOpen" variant="modal" @close="close">
     <div 
       class="w-full max-w-5xl max-h-[90vh] flex flex-col rounded-2xl shadow-2xl border overflow-hidden"
       style="background: var(--bg-surface-elevated); border-color: var(--border-color);"
@@ -341,14 +341,15 @@
         </div>
       </div>
     </div>
-  </div>
+  </NativeDialog>
 </template>
 
 <script setup>
-import { ref, nextTick, onMounted, onUnmounted, computed } from 'vue'
+import { ref, nextTick, onMounted, computed } from 'vue'
 import { fetchPipelinePresets, evaluatePipeline, executeTriagePlan, fetchCollections, fetchTagClasses } from '../api'
 import { useMediaStore } from '../stores/mediaStore'
 import { locale, t, tData, tFacet, tPath } from '../i18n'
+import NativeDialog from './NativeDialog.vue'
 
 const mediaStore = useMediaStore()
 const dryRunSectionRef = ref(null)
@@ -358,20 +359,6 @@ const props = defineProps({
 })
 
 const emit = defineEmits(['close', 'executed'])
-
-const handleKeyDown = (e) => {
-  if (e.key === 'Escape' && props.isOpen) {
-    close()
-  }
-}
-
-onMounted(() => {
-  window.addEventListener('keydown', handleKeyDown)
-})
-
-onUnmounted(() => {
-  window.removeEventListener('keydown', handleKeyDown)
-})
 
 const presets = ref([])
 const activePresetId = ref('category_standard')

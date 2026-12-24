@@ -40,7 +40,10 @@ const toggleSearch = () => {
 }
 
 const handleGlobalSlashKey = (e) => {
-  if (e.key === '/' && !['INPUT', 'TEXTAREA'].includes(e.target.tagName)) {
+  if (e.isComposing || e.keyCode === 229) return
+  const target = e.target
+  if (['INPUT', 'TEXTAREA', 'SELECT'].includes(target?.tagName) || target?.isContentEditable) return
+  if (e.key === '/') {
     e.preventDefault()
     isSearchOpen.value = true
     nextTick(() => searchInputRef.value?.focus())
@@ -53,7 +56,8 @@ const onSearchBlur = () => {
   }
 }
 
-const onSearchEsc = () => {
+const onSearchEsc = (e) => {
+  if (e?.isComposing || e?.keyCode === 229) return
   mediaStore.searchQuery = ''
   isSearchOpen.value = false
   searchInputRef.value?.blur()
@@ -303,7 +307,8 @@ const handleRefresh = () => {
             v-else
             class="p-2 rounded-lg transition-colors border border-transparent cursor-pointer"
             style="color: var(--text-secondary);"
-            :title="t('nav.searchTooltip')"
+            v-tooltip="t('nav.searchTooltip')"
+            :aria-label="t('nav.searchTooltip')"
             @click="toggleSearch"
           >
             <Search class="w-4 h-4" />
@@ -314,7 +319,8 @@ const handleRefresh = () => {
         <button
           class="p-2 rounded-lg transition-colors border border-transparent cursor-pointer"
           style="color: var(--accent-text);"
-          :title="t('nav.scanTooltip')"
+          v-tooltip="t('nav.scanTooltip')"
+          :aria-label="t('nav.scanTooltip')"
           @click="mediaStore.scanModalOpen = true"
         >
           <FolderSearch class="w-4 h-4" />
@@ -322,8 +328,9 @@ const handleRefresh = () => {
 
         <!-- Refresh Current View -->
         <button
-          :title="t('nav.refreshTooltip')"
-          class="p-2 rounded-lg transition-colors border border-transparent cursor-pointer text-emerald-400"
+          v-tooltip="t('nav.refreshTooltip')"
+          :aria-label="t('nav.refreshTooltip')"
+          class="p-2 rounded-lg transition-colors border border-transparent cursor-pointer text-emerald-500"
           @click="handleRefresh"
         >
           <RefreshCw :class="['w-4 h-4', mediaStore.loading ? 'animate-spin' : '']" />
@@ -333,7 +340,8 @@ const handleRefresh = () => {
         <button
           data-testid="theme-toggle-btn"
           class="p-2 rounded-lg transition-colors border border-transparent cursor-pointer"
-          :title="t('nav.themeTooltip', { name: tData(themeStore.currentTheme.name) })"
+          v-tooltip="t('nav.themeTooltip', { name: tData(themeStore.currentTheme.name) })"
+          :aria-label="t('nav.themeTooltip', { name: tData(themeStore.currentTheme.name) })"
           @click="themeStore.toggleTheme()"
         >
           <Sun v-if="themeStore.isDarkMode" class="w-4 h-4 text-amber-400" />
@@ -344,7 +352,7 @@ const handleRefresh = () => {
         <button
           data-testid="lang-toggle-btn"
           data-action="toggle-locale"
-          :title="t('nav.langTooltip')"
+          v-tooltip="t('nav.langTooltip')"
           class="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg transition-colors border cursor-pointer select-none shrink-0"
           style="background-color: var(--bg-app); border-color: var(--border-color); color: var(--text-primary);"
           @click="toggleLocale()"

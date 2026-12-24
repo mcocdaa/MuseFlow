@@ -38,7 +38,7 @@ def get_ai_settings():
 @router.post("/analyze_folder")
 def analyze_folder(payload: AIAnalyzeRequest):
     """
-    使用大模型 (如 grok-4.7) 深入分析混乱文件夹拓扑：
+    使用大模型 (如 gpt-4o / claude-sonnet-4) 深入分析混乱文件夹拓扑：
     - 识别应提取的子系列 (如 A/a.png, A/B/b.png -> 将 B 提升为独立系列)
     - 解决跨层级/同名/语义配对的复合工程包 (如 A/ep1.srt 与 A/raw/ep1.mp4 绑为单一复合单元)
     - 支持音乐伴侣 (lrc/slc/cue) 与视频伴侣 (srt/vtt/wav)

@@ -7,6 +7,7 @@ import {
   X,
 } from 'lucide-vue-next'
 import { t, tData, tFacet } from '../i18n'
+import NativeDialog from './NativeDialog.vue'
 
 defineProps({
   isBatchMode: { type: Boolean, required: true },
@@ -117,22 +118,14 @@ const emit = defineEmits([
   </Transition>
 
   <!-- Batch Add to Superset Dialog Modal -->
-  <Transition
-    enter-active-class="transition duration-150 ease-out"
-    enter-from-class="opacity-0 scale-95"
-    enter-to-class="opacity-100 scale-100"
-    leave-active-class="transition duration-100 ease-in"
-    leave-from-class="opacity-100 scale-100"
-    leave-to-class="opacity-0 scale-95"
+  <NativeDialog
+    :open="showBatchSupersetModal"
+    variant="modal"
+    @close="emit('update:showBatchSupersetModal', false)"
   >
-    <div
-      v-if="showBatchSupersetModal"
-      class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-md"
-      @click.self="emit('update:showBatchSupersetModal', false)"
-    >
       <div
-        class="w-full max-w-md bg-gray-900 border border-pink-500/30 rounded-2xl p-5 shadow-2xl text-left"
-        style="background-color: var(--bg-surface-elevated);"
+        class="w-full max-w-md border rounded-2xl p-5 shadow-2xl text-left"
+        style="background-color: var(--bg-surface-elevated); border-color: var(--border-hover); color: var(--text-primary);"
       >
         <div class="flex items-center justify-between border-b border-white/10 pb-3 mb-4">
           <h3 class="text-sm font-semibold text-white flex items-center gap-2">
@@ -189,26 +182,17 @@ const emit = defineEmits([
           </div>
         </div>
       </div>
-    </div>
-  </Transition>
+  </NativeDialog>
 
   <!-- Batch Tagging Modal -->
-  <Transition
-    enter-active-class="transition duration-150 ease-out"
-    enter-from-class="opacity-0 scale-95"
-    enter-to-class="opacity-100 scale-100"
-    leave-active-class="transition duration-100 ease-in"
-    leave-from-class="opacity-100 scale-100"
-    leave-to-class="opacity-0 scale-95"
+  <NativeDialog
+    :open="showBatchTagModal"
+    variant="modal"
+    @close="emit('update:showBatchTagModal', false)"
   >
-    <div
-      v-if="showBatchTagModal"
-      class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-md"
-      @click.self="emit('update:showBatchTagModal', false)"
-    >
       <div
-        class="w-full max-w-md bg-gray-900 border border-purple-500/30 rounded-2xl p-5 shadow-2xl text-left"
-        style="background-color: var(--bg-surface-elevated);"
+        class="w-full max-w-md border rounded-2xl p-5 shadow-2xl text-left"
+        style="background-color: var(--bg-surface-elevated); border-color: var(--border-hover); color: var(--text-primary);"
       >
         <div class="flex items-center justify-between border-b border-white/10 pb-3 mb-4">
           <h3 class="text-sm font-semibold text-white flex items-center gap-2">
@@ -306,6 +290,5 @@ const emit = defineEmits([
           </button>
         </div>
       </div>
-    </div>
-  </Transition>
+  </NativeDialog>
 </template>

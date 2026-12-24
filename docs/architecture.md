@@ -1,8 +1,26 @@
-# 🏛️ MuseFlow Architecture & Domain Modeling
+# MuseFlow Architecture & Domain Modeling
+
+> Status: active | Authority: mixed (Part I user-approved; Part II ai-derived)
 
 This document details the architectural principles, domain abstractions, streaming protocol, and non-destructive indexing pipeline behind **MuseFlow (灵眸流)**.
 
 ---
+
+## Part I: User Design
+
+*Persistent owner intent (`Authority: user-approved`). Never silently overwrite, dilute, or drop.*
+
+1. **Zero-Destruction In-Place Indexing**: Media files are indexed in place by path and metadata; physical files are never silently renamed, moved, or deleted without dry-run preview and explicit user confirmation.
+2. **`AssetUnit` Particle Conservation**: Feeds, recommendation algorithms, and players present `AssetUnit` only; companion `.srt`/`.vtt`/`.lrc` subtitles and audio stems never surface as standalone feed items.
+3. **Domain-Agnostic Core**: `backend/app/` stays 100% generic (enforced by `backend/tests/test_architecture_boundaries.py`); custom rules load externally via `user_rules.json` or plugins.
+4. **HTTP 206 & WebVTT Streaming**: Media endpoints support HTTP `Range` (`206 Partial Content`), and subtitle streaming transcodes on the fly to UTF-8 `text/vtt` with encoding fallback (`UTF-8`, `GBK`, `GB18030`).
+5. **Security & Repository Hygiene**: Default bind is `127.0.0.1:8765`, CORS never combines `allow_origins=["*"]` with `allow_credentials=True`, and Git never tracks media binaries, databases, or host paths.
+
+---
+
+## Part II: AI-Derived Implementation
+
+*Replaceable implementation layer (`Authority: ai-derived`) serving Part I.*
 
 ## 1. Design Philosophy: The Dual-Mode Paradigm
 

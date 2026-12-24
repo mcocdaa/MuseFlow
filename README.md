@@ -9,7 +9,7 @@ Local-first, non-destructive media hub with composite bundle detection, LLM topo
 [![Release](https://img.shields.io/github/v/release/mcocdaa/MuseFlow?include_prereleases&color=blue)](https://github.com/mcocdaa/MuseFlow/releases)
 [![Python 3.13+](https://img.shields.io/badge/Python-3.13%2B-3776AB.svg?logo=python&logoColor=white)](backend/pyproject.toml)
 [![Vue 3.5+](https://img.shields.io/badge/Vue-3.5%2B-4FC08D.svg?logo=vuedotjs&logoColor=white)](frontend/package.json)
-[![Docker Ready](https://img.shields.io/badge/Docker-Ready-2496ED.svg?logo=docker&logoColor=white)](docker-compose.yml)
+[![Docker Ready](https://img.shields.io/badge/Docker-Ready-2496ED.svg?logo=docker&logoColor=white)](compose.yaml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
 [English](README.md) · [简体中文](README_CN.md)
@@ -79,7 +79,7 @@ cd ../backend && uv run uvicorn app.main:app --reload --port 8765
 | `MAX_DWELL_SECONDS` | `180.0` | Anti-hang telemetry dwell time cap per playback session |
 | `LLM_BASE_URL` | `https://api.openai.com/v1` | OpenAI-compatible API endpoint |
 | `LLM_API_KEY` | `your_api_key_here` | API key for LLM directory topology triage |
-| `LLM_MODEL` | `gpt-4o` | Model identifier (`grok-4.7`, `gpt-4o`, `claude-3-5-sonnet`, etc.) |
+| `LLM_MODEL` | `gpt-4o` | Model identifier (`gpt-4o`, `claude-sonnet-4`, `gemini-2.5-pro`, etc.) |
 
 </details>
 

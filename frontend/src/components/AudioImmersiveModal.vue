@@ -4,6 +4,7 @@ import { usePlayerStore } from '../stores/playerStore'
 import { useMediaStore } from '../stores/mediaStore'
 import { apiUrl } from '../api'
 import { t, tData } from '../i18n'
+import NativeDialog from './NativeDialog.vue'
 import {
   Play,
   Pause,
@@ -182,10 +183,9 @@ watch(() => playerStore.fgAudioVolume, (newVol) => {
 
 const handleKeyDown = (e) => {
   if (!isOpen.value) return
-  if (['INPUT', 'TEXTAREA'].includes(e.target.tagName)) return
-  if (e.key === 'Escape') {
-    close()
-  } else if (e.key === ' ' || e.code === 'Space') {
+  if (e.isComposing || e.keyCode === 229) return
+  if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target?.tagName) || e.target?.isContentEditable) return
+  if (e.key === ' ' || e.code === 'Space') {
     e.preventDefault()
     togglePlay()
   } else if (e.key === 'ArrowRight') {
@@ -273,17 +273,14 @@ const cooldownCurrent = async () => {
 </script>
 
 <template>
-  <Transition
-    enter-active-class="transition duration-300 ease-out"
-    enter-from-class="opacity-0 scale-95"
-    enter-to-class="opacity-100 scale-100"
-    leave-active-class="transition duration-200 ease-in"
-    leave-from-class="opacity-100 scale-100"
-    leave-to-class="opacity-0 scale-95"
+  <NativeDialog
+    :open="Boolean(isOpen && currentUnit)"
+    variant="fullscreen"
+    :close-on-backdrop="false"
+    @close="close"
   >
     <div
-      v-if="isOpen && currentUnit"
-      class="fixed inset-0 z-50 flex flex-col justify-between p-6 lg:p-10 select-none overflow-hidden backdrop-blur-3xl"
+      class="relative w-full h-full flex flex-col justify-between p-6 lg:p-10 select-none overflow-hidden backdrop-blur-3xl"
       style="background-color: rgba(10, 12, 18, 0.95);"
     >
       <!-- Dedicated HTML5 Audio Element for Foreground Playback -->
@@ -703,5 +700,5 @@ const cooldownCurrent = async () => {
         </div>
       </Transition>
     </div>
-  </Transition>
+  </NativeDialog>
 </template>

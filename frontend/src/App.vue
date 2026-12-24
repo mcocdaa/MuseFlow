@@ -1,5 +1,5 @@
 <script setup>
-import { onMounted } from 'vue'
+import { ref, watch, nextTick, onMounted } from 'vue'
 import { useMediaStore } from './stores/mediaStore'
 import { useThemeStore } from './stores/themeStore'
 import { usePlayerStore } from './stores/playerStore'
@@ -18,6 +18,42 @@ import BackgroundQueueDrawer from './components/BackgroundQueueDrawer.vue'
 const mediaStore = useMediaStore()
 const themeStore = useThemeStore()
 const playerStore = usePlayerStore()
+const toastRef = ref(null)
+
+const syncToastPopover = async (visible) => {
+  await nextTick()
+  const el = toastRef.value
+  if (!el) return
+  const supportsPopover = typeof el.showPopover === 'function'
+  if (visible) {
+    if (supportsPopover) {
+      try {
+        if (el.matches(':popover-open')) el.hidePopover()
+        el.showPopover()
+      } catch {
+        el.classList.add('is-open')
+      }
+    } else {
+      el.classList.add('is-open')
+    }
+  } else {
+    if (supportsPopover) {
+      try {
+        if (el.matches(':popover-open')) el.hidePopover()
+      } catch {
+        // ignore
+      }
+    }
+    el.classList.remove('is-open')
+  }
+}
+
+watch(
+  () => [playerStore.toast.visible, playerStore.toast.message],
+  ([visible]) => {
+    syncToastPopover(Boolean(visible))
+  }
+)
 
 onMounted(() => {
   themeStore.initTheme()
@@ -73,23 +109,16 @@ onMounted(() => {
     <PhysicalOrganizerModal />
     <BackgroundQueueDrawer />
 
-    <!-- Global Floating Toast Notification -->
-    <Transition
-      enter-active-class="transition duration-200 ease-out"
-      enter-from-class="opacity-0 translate-y-3 scale-95"
-      enter-to-class="opacity-100 translate-y-0 scale-100"
-      leave-active-class="transition duration-150 ease-in"
-      leave-from-class="opacity-100 translate-y-0 scale-100"
-      leave-to-class="opacity-0 translate-y-3 scale-95"
+    <!-- Global Top-Layer Toast Notification -->
+    <div
+      ref="toastRef"
+      popover="manual"
+      role="status"
+      aria-live="polite"
+      class="mf-toast-popover text-xs font-medium"
     >
-      <div
-        v-if="playerStore.toast.visible"
-        class="fixed bottom-8 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-xl shadow-xl border text-xs font-medium flex items-center gap-2.5 pointer-events-none select-none"
-        style="background-color: var(--bg-surface-elevated); border-color: var(--border-hover); color: var(--text-primary);"
-      >
-        <span class="w-2 h-2 rounded-full shrink-0" style="background-color: var(--accent-color);" />
-        <span class="tracking-wide">{{ playerStore.toast.message }}</span>
-      </div>
-    </Transition>
+      <span class="w-2 h-2 rounded-full shrink-0" style="background-color: var(--accent-color);" />
+      <span class="tracking-wide">{{ playerStore.toast.message }}</span>
+    </div>
   </div>
 </template>

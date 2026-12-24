@@ -43,12 +43,12 @@ jobs:
       - name: Install backend dependencies
         working-directory: backend
         run: |
-          uv sync --dev
+          uv sync --frozen --dev
 
       - name: Run Pytest test suite
         working-directory: backend
         run: |
-          uv run pytest tests/ -v
+          uv run --frozen pytest tests/ -v
 
       - name: Verify repository privacy & binary cleanliness
         run: |
@@ -90,6 +90,9 @@ jobs:
       - name: Verify build artifact integrity
         run: |
           test -f frontend/dist/index.html || exit 1
+
+      - name: Check documentation architecture
+        run: python3 scripts/check_docs_architecture.py
 
       - name: Validate compose.yaml
         run: docker compose config -q
