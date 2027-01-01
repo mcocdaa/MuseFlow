@@ -109,7 +109,7 @@ sqlalchemy==2.1.9
     # via sqlmodel
 sqlmodel==0.0.50
     # via backend
-sse-starlette==3.7.1
+sse-starlette==4.0.1
     # via mcp
 sspilib==0.6.0 ; sys_platform == 'win32'
     # via pyspnego
